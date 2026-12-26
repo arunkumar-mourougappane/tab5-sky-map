@@ -1,4 +1,5 @@
 // Host tests: pio test -e native
+#include <astro.h>
 #include <skymath.h>
 #include <unity.h>
 
@@ -49,6 +50,29 @@ static void test_sidereal_time_at_j2000() {
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 280.46f, siderealDeg(946728000.0, 0));
 }
 
+static void test_rise_and_set() {
+    bool up;
+    float t;
+    // On the equator a star at dec 0 on the meridian sets a little over 6 h later.
+    TEST_ASSERT_TRUE(riseSet(0, 0, 0, 0, up, t) == Track::RisesAndSets);
+    TEST_ASSERT_TRUE(up);
+    TEST_ASSERT_FLOAT_WITHIN(400, 6 * 3600, t);
+    TEST_ASSERT_TRUE(riseSet(180, 0, 0, 0, up, t) == Track::RisesAndSets);
+    TEST_ASSERT_FALSE(up);
+    TEST_ASSERT_TRUE(riseSet(0, 89, 40, 0, up, t) == Track::AlwaysUp);
+    TEST_ASSERT_TRUE(riseSet(0, -80, 40, 0, up, t) == Track::NeverUp);
+}
+
+static void test_guidance_angles() {
+    float az, alt;
+    azAlt({1, 0, 0}, az, alt);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 90, az);
+    azAlt(turnAz({0, 1, 0}, 30), az, alt);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 30, az);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, -20, turnNeeded(10, 350));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 20, turnNeeded(350, 10));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -56,5 +80,7 @@ int main() {
     RUN_TEST(test_shaking_is_ignored);
     RUN_TEST(test_horizon_places_pole_and_zenith);
     RUN_TEST(test_sidereal_time_at_j2000);
+    RUN_TEST(test_rise_and_set);
+    RUN_TEST(test_guidance_angles);
     return UNITY_END();
 }
