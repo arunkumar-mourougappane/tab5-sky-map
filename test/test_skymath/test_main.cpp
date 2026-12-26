@@ -4,6 +4,7 @@
 #include <planets.h>
 #include <stdio.h>
 #include <search.h>
+#include <sgp4.h>
 #include <skymath.h>
 #include <unity.h>
 
@@ -164,6 +165,39 @@ static void test_parallax_and_precession() {
     TEST_ASSERT_FLOAT_WITHIN(0.3f, -2.37f, body[kJupiter].mag);
 }
 
+// Satellite 00005 from the verification set published with Vallado's SGP4.
+static const char* kOne = "1 00005U 58002B   00179.78495062  .00000023  00000-0  28098-4 0  4753";
+static const char* kTwo = "2 00005  34.2682 348.7242 1859667 331.7664  19.3264 10.82419157413667";
+
+static void test_sgp4_reference_positions() {
+    Orbit o;
+    TEST_ASSERT_TRUE(parseOrbit(kOne, kTwo, o));
+    TEST_ASSERT_EQUAL_INT(5, o.number);
+    const double expected[2][4] = {{0, 7022.46529266, -1400.08296755, 0.03995155},
+                                   {360, -7154.03120202, -3783.17682504, -3536.19412294}};
+    for (auto& e : expected) {
+        double r[3];
+        TEST_ASSERT_TRUE(propagate(o, e[0], r));
+        for (int i = 0; i < 3; i++) TEST_ASSERT_TRUE(fabs(r[i] - e[i + 1]) < 0.01);  // km
+    }
+}
+
+static void test_sgp4_rejects_and_looks() {
+    Orbit o;
+    char damaged[80];
+    strcpy(damaged, kOne);
+    damaged[25] = '9';
+    TEST_ASSERT_FALSE(parseOrbit(damaged, kTwo, o));
+    TEST_ASSERT_FALSE(parseOrbit("1", "2", o));
+    // 400 km straight above a point on the equator, with the Sun behind the Earth.
+    const double r[3] = {6778.137, 0, 0}, behind[3] = {-1, 0, 0}, side[3] = {0, 1, 0};
+    Look l = look(r, 0, 0, side);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 90, l.altitude);
+    TEST_ASSERT_FLOAT_WITHIN(0.1f, 400, l.range);
+    TEST_ASSERT_TRUE(l.sunlit);
+    TEST_ASSERT_FALSE(look(r, 0, 0, behind).sunlit);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -178,5 +212,7 @@ int main() {
     RUN_TEST(test_saved_networks);
     RUN_TEST(test_sun_moon_planets_against_horizons);
     RUN_TEST(test_parallax_and_precession);
+    RUN_TEST(test_sgp4_reference_positions);
+    RUN_TEST(test_sgp4_rejects_and_looks);
     return UNITY_END();
 }
