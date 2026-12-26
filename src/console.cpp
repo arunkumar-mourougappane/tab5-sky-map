@@ -54,8 +54,8 @@ void consolePoll() {
         } else if (!strcmp(line, "FAILJOIN password") && kWifiSeedCount) {  // the first .env network, wrongly
             net::join(kWifiSeeds[0].ssid, "not-the-password");
         } else if (!strcmp(line, "STATS")) {
-            Serial.printf("STATS screen=%d selected=%d guide=%d aligned=%d follow=%d fov=%.0f az=%.0f alt=%.0f internal=%u psram=%u\n",
-                          (int)state.screen, (int)state.selected.kind, (int)state.guide.kind, state.aligned, state.follow,
+            Serial.printf("STATS unix=%.3f screen=%d selected=%d guide=%d aligned=%d follow=%d fov=%.0f az=%.0f alt=%.0f internal=%u psram=%u\n",
+                          unixNow(), (int)state.screen, (int)state.selected.kind, (int)state.guide.kind, state.aligned, state.follow,
                           state.fov, state.viewAz, state.viewAlt, heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram());
         }
     }

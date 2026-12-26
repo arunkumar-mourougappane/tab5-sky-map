@@ -71,7 +71,8 @@ void readGps() {
     if (gps.satellites.isValid()) state.satellites = gps.satellites.value();
     if (gps.time.isUpdated() && gps.date.isValid() && gps.date.year() >= 2026) {
         state.unixAt = sky::utcSeconds(gps.date.year(), gps.date.month(), gps.date.day(), gps.time.hour(),
-                                       gps.time.minute(), gps.time.second());
+                                       gps.time.minute(), gps.time.second()) +
+                       gps.time.centisecond() / 100.0;
         state.timeAt = millis();
     }
 }

@@ -165,15 +165,6 @@ void iconKeyboard(int x, int y) {
     d.fillRect(x + 30, y + 50, 36, 6, p.onAccent);
 }
 
-void degreesText(float value, const char* suffix, int x, int y, uint16_t color, const lgfx::IFont* font) {
-    char s[24];
-    snprintf(s, sizeof s, "%.0f", value);
-    words(s, x, y, color, font);
-    int w = M5.Display.textWidth(s, font);
-    M5.Display.drawCircle(x + w + 7, y + 6, 5, color);
-    words(suffix, x + w + 16, y, color, font);
-}
-
 void openNetworks();
 void watchNetwork();
 void animate();
@@ -203,7 +194,7 @@ void select(const Selection& s) {
 // ---- status bar
 
 struct Shown {
-    int satellites, battery, minute, wifi;
+    int satellites, battery, wifi;
     bool fix, card, aligned, charging;
 } shown;
 
@@ -214,7 +205,6 @@ Shown current() {
     s.card = state.card;
     s.wifi = net::strength();
     s.aligned = state.aligned;
-    s.minute = (int)(unixNow() / 60);
     static uint32_t at = 0;
     static int level = 0;
     static bool charging = false;
@@ -245,12 +235,36 @@ void openNetworks() {
     go(Screen::Networks);
 }
 
+constexpr int kRightX = kW - 488;  // the clock, alignment and battery panel
+time_t clockShown;
+
+// Only the digits and zone are repainted each second, over their own background.
+void drawClock() {
+    auto& d = M5.Display;
+    clockShown = (time_t)unixNow();
+    struct tm local;
+    localtime_r(&clockShown, &local);
+    char t[12], zone[8];
+    strftime(t, sizeof t, "%H:%M:%S", &local);
+    strftime(zone, sizeof zone, "%Z", &local);
+    d.setTextDatum(textdatum_t::top_center);
+    d.setTextColor(p.ink, p.panel);
+    d.setFont(&fonts::DejaVu40);
+    d.setTextPadding(196);
+    d.drawString(t, kRightX + 210, 10);
+    d.setTextColor(p.dim, p.panel);
+    d.setFont(&fonts::DejaVu18);
+    d.drawString(zone, kRightX + 210, 56);
+    d.setTextPadding(0);
+    d.setTextDatum(textdatum_t::top_left);
+}
+
 void bar(const Shown& s, bool barOnly = false) {
     auto& d = M5.Display;
     int keep = targetCount;
     d.fillRect(0, 0, kW, kBarH, TFT_BLACK);
     panel(8, 4, 300, 80, 26);
-    panel(kW - 408, 4, 400, 80, 26);
+    panel(kRightX, 4, 480, 80, 26);
 
     uint16_t gps = s.fix ? p.ink : p.warn;  // GPS: crosshair, with the satellite count or struck out
     d.fillArc(52, 44, 16, 13, 0, 360, gps);
@@ -272,27 +286,21 @@ void bar(const Shown& s, bool barOnly = false) {
     target(116, 4, 96, 80, [] { openNetworks(); });
     target(212, 4, 96, 80, [] { go(Screen::Status); });
 
-    int x = kW - 408;
+    int x = kRightX;
     uint16_t align = s.aligned ? p.good : p.warn;
     icon(Icon::Align, x + 48, 44, align, p.panel);
     words(s.aligned ? "" : "!", x + 82, 24, align, &fonts::DejaVu40);
     target(x, 4, 110, 80, [] { go(Screen::Align); });
-    char t[12], zone[8];
-    time_t at = (time_t)s.minute * 60;
-    struct tm local;
-    localtime_r(&at, &local);
-    strftime(t, sizeof t, "%H:%M", &local);
-    strftime(zone, sizeof zone, "%Z", &local);
-    words(t, x + 158, 20, p.ink, &fonts::DejaVu24, textdatum_t::top_center);
-    words(zone, x + 158, 50, p.dim, &fonts::DejaVu18, textdatum_t::top_center);
-    int bx = x + 228;
+    drawClock();
+    int bx = x + 318;
     uint16_t batt = s.battery < 20 ? p.bad : p.ink;
     d.drawRoundRect(bx, 32, 48, 26, 5, batt), d.fillRect(bx + 49, 39, 5, 12, batt);
     d.fillRect(bx + 4, 36, 40 * constrain(s.battery, 0, 100) / 100, 18, batt);
+    char t[8];
     snprintf(t, sizeof t, "%d%%", s.battery);
     words(t, bx + 62, 33, batt);
     if (s.charging) thick(bx + 150, 30, bx + 142, 46, p.warn), thick(bx + 142, 46, bx + 152, 44, p.warn), thick(bx + 152, 44, bx + 144, 60, p.warn);
-    target(x + 110, 4, 290, 80, [] { go(Screen::Status); });
+    target(x + 110, 4, 370, 80, [] { go(Screen::Status); });
     if (barOnly) targetCount = keep;
 }
 
@@ -357,6 +365,61 @@ void guideWords() {
 
 // ---- details sheet
 
+// One line of changing text, painted over its old self so it does not flicker.
+int live(const char* text, int x, int y, int padding, uint16_t color, const lgfx::IFont* font) {
+    auto& d = M5.Display;
+    d.setFont(font);
+    d.setTextColor(color, p.panel);
+    d.setTextPadding(padding);
+    d.drawString(text, x, y);
+    d.setTextPadding(0);
+    return d.textWidth(text);
+}
+
+// Height, direction and time to rise or set, redrawn each second.
+void sheetValues() {
+    Vec v;
+    float ra, dec, mag;
+    if (!objectData(state.selected, v, ra, dec, mag)) return;
+    auto& d = M5.Display;
+    int x = kSheetX + 8 + 20, y = kBarH + 4;
+    float az, alt;
+    sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
+    uint16_t color = alt < 0 ? p.warn : p.ink;
+
+    // A number, a ring for the degree sign, then a word.
+    static int heightEnd;
+    char s[48];
+    snprintf(s, sizeof s, "%.1f", fabsf(alt));
+    int w = live(s, x, y + 112, 0, color, &fonts::DejaVu56);
+    d.fillRect(x + w, y + 112, 24, 60, p.panel);
+    d.drawCircle(x + w + 9, y + 120, 6, color);
+    d.drawCircle(x + w + 9, y + 120, 5, color);
+    int end = x + w + 24 + live(alt < 0 ? "below" : "up", x + w + 24, y + 112, 0, color, &fonts::DejaVu56);
+    if (heightEnd > end) d.fillRect(end, y + 112, heightEnd - end, 60, p.panel);
+    heightEnd = end;
+
+    snprintf(s, sizeof s, "Azimuth %.1f", az);
+    w = live(s, x, y + 186, 0, p.ink, &fonts::DejaVu24);
+    d.fillRect(x + w, y + 186, 40, 28, p.panel);
+    d.drawCircle(x + w + 8, y + 191, 4, p.ink);
+
+    bool up;
+    float seconds;
+    auto track = sky::riseSet(ra, dec, state.lat, lstNow(), up, seconds);
+    if (track == sky::Track::AlwaysUp) snprintf(s, sizeof s, "Never sets here");
+    else if (track == sky::Track::NeverUp) snprintf(s, sizeof s, "Never rises here");
+    else {
+        time_t when = (time_t)(unixNow() + seconds);
+        struct tm local;
+        localtime_r(&when, &local);
+        int left = (int)seconds;
+        snprintf(s, sizeof s, "%s %02d:%02d:%02d, in %d:%02d:%02d", up ? "Sets" : "Rises", local.tm_hour, local.tm_min,
+                 local.tm_sec, left / 3600, left / 60 % 60, left % 60);
+    }
+    live(s, x, y + 258, 432, p.ink, &fonts::DejaVu24);
+}
+
 void sheet() {
     Vec v;
     float ra, dec, mag;
@@ -377,31 +440,13 @@ void sheet() {
     words(name, x + 20, y + 46, p.ink, &fonts::DejaVu40);
     iconButton(x + w - 100, y + 10, 90, 88, Icon::Close, [] { state.selected = {}, dirty = true; });
 
-    float az, alt;
-    sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
-    degreesText(fabsf(alt), alt < 0 ? "below" : "up", x + 20, y + 112, alt < 0 ? p.warn : p.ink, &fonts::DejaVu56);
-    words("azimuth", x + 310, y + 112, p.dim);
-    degreesText(az, "", x + 310, y + 142, p.ink, &fonts::DejaVu24);
-
     if (mag > 90) snprintf(s, sizeof s, "Magnitude -");
     else snprintf(s, sizeof s, "Magnitude %.1f", mag);
-    words(s, x + 20, y + 190, p.ink);
-    bool up;
-    float seconds;
-    auto track = sky::riseSet(ra, dec, state.lat, lstNow(), up, seconds);
-    if (track == sky::Track::AlwaysUp) snprintf(s, sizeof s, "Never sets here");
-    else if (track == sky::Track::NeverUp) snprintf(s, sizeof s, "Never rises here");
-    else {
-        time_t when = (time_t)(unixNow() + seconds);
-        struct tm local;
-        localtime_r(&when, &local);
-        snprintf(s, sizeof s, "%s %02d:%02d, in %d h %02d min", up ? "Sets" : "Rises", local.tm_hour, local.tm_min,
-                 (int)(seconds / 3600), (int)(seconds / 60) % 60);
-    }
-    words(s, x + 20, y + 226, p.ink);
+    words(s, x + 20, y + 222, p.ink);
+    sheetValues();
     int minutes = (int)lroundf(ra / 15 * 60) % 1440;
     snprintf(s, sizeof s, "RA %dh %02dm   Dec %+.1f", minutes / 60, minutes % 60, dec);
-    words(s, x + 20, y + 262, p.dim);
+    words(s, x + 20, y + 298, p.dim);
 
     int bw = (w - 36) / 2;
     iconButton(x + 12, y + h - 100, bw, 88, Icon::Guide,
@@ -1067,11 +1112,9 @@ void uiFrame() {
     watchNetwork();
     Shown now = current();
     bool barChanged = memcmp(&now, &shown, sizeof now) != 0;
-    static uint32_t sheetAt = 0;
     if (dirty) {
         dirty = false;
         redraw();
-        sheetAt = millis();
     } else if (barChanged && !keyboardUp()) {
         shown = now;
         M5.Display.startWrite();
@@ -1079,16 +1122,14 @@ void uiFrame() {
         animStep = 0;    // and the animated symbol goes back on top
         M5.Display.endWrite();
     }
+    if (!keyboardUp() && (time_t)unixNow() != clockShown) {
+        M5.Display.startWrite();
+        drawClock();
+        if (state.screen == Screen::Sky && state.selected.kind != Kind::None) sheetValues();
+        M5.Display.endWrite();
+    }
     animate();
     if (state.screen != Screen::Sky) return;
-    if (state.selected.kind != Kind::None && millis() - sheetAt > 5000) {  // live altitude
-        sheetAt = millis();
-        int keep = targetCount;
-        M5.Display.startWrite();
-        sheet();
-        M5.Display.endWrite();
-        targetCount = keep;
-    }
     drawSky(camera(), skyCleared);
     skyCleared = false;
     if (state.guide.kind != Kind::None) guideWords();
