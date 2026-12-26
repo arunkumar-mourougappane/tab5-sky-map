@@ -1,0 +1,22 @@
+[heap] boot internal=524152 largest=385012 psram=31706948
+[board] chip=ESP32-P4 rev=103 display=1280x720 board_id=22 imu_type=6
+[power] level=99% mv=8184 charging=1 ma=723
+[gps] bytes=12528 gga=10 rmc=10 gsv=110 gsa=50 other=40 fix_quality=2 sats_used=32
+[sd] type=3 size_mb=29857 used_mb=95
+[bench] stars=9000 drawn=1468 clear_ms=28.7 project_draw_ms=9.3 push_ms=640.5
+[wifi] scan_result=29 ms=3873
+[wifi]   #0 rssi=-41 ch=4 auth=7
+[wifi]   #1 rssi=-41 ch=6 auth=7
+[wifi]   #2 rssi=-53 ch=9 auth=7
+[wifi]   #3 rssi=-55 ch=6 auth=7
+[wifi]   #4 rssi=-57 ch=1 auth=7
+[heap] after_scan internal=461532 largest=319476 psram=31670600
+[wifi] seeds=1
+[wifi] seed #0 connected=1 ms=2360
+[ntp] synced=1
+[heap] before_tls internal=461116 largest=319476 psram=31670600
+[celestrak] http=-1 bytes=0 ms=15056
+[heap] after_tls internal=458356 largest=319476 psram=31670600
+[imu] samples/s=167 bias_dps=0.038,-0.201,-0.146 accel_g=-0.034,0.190,-0.984
+[imu] drift_after_bias_removal_60s_deg=0.544,-1.407,-0.209
+[power] level=99% mv=8197 charging=1 ma=743

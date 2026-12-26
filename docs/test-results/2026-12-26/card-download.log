@@ -1,0 +1,20 @@
+/skymap/source/hyg.csv.gz: 13636362 bytes, crc 8dbd8820, 49.1 s
+/skymap/source/ngc.csv: 3943440 bytes, crc 8fe83899, 4.1 s
+/skymap/source/addendum.csv: 17496 bytes, crc 24355df2, 0.5 s
+/skymap/source/lines.json: 27136 bytes, crc 77cace15, 0.5 s
+fetch exit 0
+/skymap/names.bin: 44588 bytes, verified
+/skymap/dso.bin: 42904 bytes, verified
+/skymap/lines.bin: 7460 bytes, verified
+/skymap/stars.bin: 142736 bytes, verified
+/skymap/manifest.json: 697 bytes, verified
+push exit 0
+     17496  /skymap/source/addendum.csv
+   3943440  /skymap/source/ngc.csv
+  13636362  /skymap/source/hyg.csv.gz
+     27136  /skymap/source/lines.json
+       697  /skymap/manifest.json
+     44588  /skymap/names.bin
+     42904  /skymap/dso.bin
+      7460  /skymap/lines.bin
+    142736  /skymap/stars.bin
