@@ -350,13 +350,16 @@ void guideWords() {
     float turn = sky::turnNeeded(viewAz, az), tilt = alt - viewAlt;
     char name[32], line[96];
     objectName(state.guide, name, sizeof name);
-    if (fabsf(turn) < 3 && fabsf(tilt) < 3) snprintf(line, sizeof line, "%s: on target", name);
-    else
-        snprintf(line, sizeof line, "%s: %s %.0f, %s %.0f%s", name, turn >= 0 ? "right" : "left", fabsf(turn),
-                 tilt >= 0 ? "up" : "down", fabsf(tilt), alt < 0 ? " (below horizon)" : "");
+    if (fabsf(turn) < 1 && fabsf(tilt) < 1) snprintf(line, sizeof line, "%s: on target", name);
+    else {
+        int places = fabsf(turn) < 10 && fabsf(tilt) < 10 ? 1 : 0;  // finer for the last few degrees
+        snprintf(line, sizeof line, "%s: %s %.*f, %s %.*f%s", name, turn >= 0 ? "right" : "left", places, fabsf(turn),
+                 tilt >= 0 ? "up" : "down", places, fabsf(tilt), alt < 0 ? " (below horizon)" : "");
+    }
     static char last[96];
     static uint32_t drawnAt = 0;
-    if (!strcmp(line, last) && millis() - drawnAt < 2000) return;
+    // Tenths flicker with sensor noise, so repaint at most five times a second.
+    if (millis() - drawnAt < (strcmp(line, last) ? 200u : 2000u)) return;
     strcpy(last, line);
     drawnAt = millis();
     M5.Display.fillRect(212, kH - kDockH + 14, kW - 424, 84, p.panel);

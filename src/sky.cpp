@@ -239,23 +239,28 @@ void drawSky(const Camera& camera, bool cleared) {
     // Ring around the selected object, centre mark, and the arrow while guiding.
     static Dot ring;
     if (cleared) ring = {};
-    if (ring.radius) d.drawCircle(ring.x, ring.y, 30, TFT_BLACK);
+    if (ring.radius) d.drawCircle(ring.x, ring.y, 18, TFT_BLACK);
     Vec v;
     float ra, dec, mag;
     int16_t x = 0, y = 0;
     ring = {};
     if (objectData(state.selected.kind != Kind::None ? state.selected : state.guide, v, ra, dec, mag) &&
         project(view.cam * v, x, y)) {
-        d.drawCircle(x, y, 30, rgb(140, 210, 255));
+        d.drawCircle(x, y, 18, rgb(140, 210, 255));
         ring = {x, y, 1, false};
     }
-    d.drawCircle(kW / 2, kH / 2, 40, rgb(200, 210, 235));
+    // Crosshair with an open centre, so it does not hide what it points at.
+    uint16_t cross = rgb(200, 210, 235);
+    for (int sign = -1; sign <= 1; sign += 2) {
+        d.drawFastHLine(kW / 2 + (sign < 0 ? -18 : 7), kH / 2, 12, cross);
+        d.drawFastVLine(kW / 2, kH / 2 + (sign < 0 ? -18 : 7), 12, cross);
+    }
 
     if (arrowShown) d.fillTriangle(arrow[0], arrow[1], arrow[2], arrow[3], arrow[4], arrow[5], TFT_BLACK);
     arrowShown = false;
     if (objectData(state.guide, v, ra, dec, mag)) {
         Vec c = view.cam * v;
-        if (c.z < cosf(4 * sky::kRad)) {
+        if (c.z < cosf(1.5f * sky::kRad)) {
             float a = atan2f(c.y, c.x), cs = cosf(a), sn = sinf(a);
             auto at = [&](float along, float across, int i) {
                 arrow[i] = kW / 2 + along * cs + across * sn;
@@ -272,22 +277,44 @@ void drawSky(const Camera& camera, bool cleared) {
     d.endWrite();
 }
 
+// The object nearest the finger; brightness only breaks near ties. Tapping the same spot
+// again steps through the others there.
 bool pickObject(int x, int y, Selection& out) {
-    float best = 1e9f;
+    constexpr int kMax = 6;
+    struct Candidate {
+        float score;
+        Selection what;
+    } found[kMax];
+    int count = 0;
     auto offer = [&](Kind kind, int index, Vec v, float mag) {
         int16_t px = 0, py = 0;
         if (!project(lastView.cam * v, px, py) || !inside(px, py)) return;
         float distance = hypotf(px - x, py - y);
-        if (distance > 44) return;
-        float score = distance + mag * 4;  // nearest, brighter first
-        if (score < best) best = score, out = {kind, index};
+        if (distance > 40) return;
+        float score = distance + constrain(mag, 0.0f, 7.0f) * 2;  // at most 14 pixels of bias
+        int at = count;
+        while (at > 0 && found[at - 1].score > score) at--;
+        if (at >= kMax) return;
+        for (int i = min(count, kMax - 1); i > at; i--) found[i] = found[i - 1];
+        found[at] = {score, {kind, index}};
+        count = min(count + 1, kMax);
     };
     for (int i = 0; i < catalog.starCount; i++) {
         if (catalog.stars[i].mag > settings.magLimit) break;
         offer(Kind::Star, i, catalog.stars[i].v, catalog.stars[i].mag);
     }
-    for (int i = 0; i < deepCount; i++) offer(Kind::Deep, deepShown[i], catalog.deep[deepShown[i]].v, 2);
-    return best < 1e9f;
+    for (int i = 0; i < deepCount; i++) offer(Kind::Deep, deepShown[i], catalog.deep[deepShown[i]].v, 4);
+    if (!count) return false;
+
+    static int lastX = -1000, lastY = -1000;
+    int pick = 0;
+    if (abs(x - lastX) < 24 && abs(y - lastY) < 24)
+        for (int i = 0; i < count; i++)
+            if (found[i].what.kind == state.selected.kind && found[i].what.index == state.selected.index)
+                pick = (i + 1) % count;
+    lastX = x, lastY = y;
+    out = found[pick].what;
+    return true;
 }
 
 }  // namespace app
