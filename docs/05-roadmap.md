@@ -15,6 +15,19 @@ Each milestone ends with a check on the tablet.
 | 8 | Web setup | Wrong PIN, foreign Origin and Host are refused; passwords never returned |
 | 9 | Night mode, power, long run | Overnight run; battery life measured on battery |
 
+## Build stages (2026-12-26)
+
+| Stage | Content | State |
+|---|---|---|
+| 1 | App shell: status bar, dock, details, pan and zoom, align, guide, night mode, saved settings | **Built**, driven over serial on the tablet; hand use and sky accuracy not yet checked |
+| 2 | Search with on-screen keyboard | |
+| 3 | Wi-Fi: saved networks, scan, password entry | |
+| 4 | Sun, Moon, planets | |
+| 5 | Satellites and database updates | Needs a reachable satellite source |
+| 6 | Web setup | |
+
+The app draws its own controls with M5GFX; LVGL and the PPA path in the architecture are not used.
+
 ## Open decisions
 
 1. **Where do converted catalog files come from?** The tablet download stays (decided 2026-12-26). Proposed host: GitHub Releases of this repository, which needs it pushed there.

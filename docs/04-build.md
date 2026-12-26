@@ -11,6 +11,14 @@ python3 -m unittest discover -s test/scripts
 
 The probe keeps the tablet busy for about 90 s and prints over serial. It prints no network names or coordinates. It joins the `.env` network and makes one request to CelesTrak without certificate checking.
 
+## Driving the app over serial
+
+```sh
+python3 tools/tablet.py PORT wait:4 tap:822,664 shot:settings.png stats
+```
+
+Coordinates are panel pixels (1280 x 720); screenshots are half size. Opening the port restarts the tablet. Needs pyserial.
+
 ## SD card test and tool
 
 ```sh
