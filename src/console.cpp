@@ -1,5 +1,6 @@
 // Serial console for testing without hands:  SHOT | TAP x y | DRAG x0 y0 x1 y1 | STATS
 // SHOT replies "SHOT 640 360\n" and then raw little-endian-swapped RGB565, half size.
+// Built only in the "console" environment; the normal application ignores the port.
 #include "app.h"
 #include "net.h"
 #include "sats.h"
@@ -7,6 +8,10 @@
 #include "wifi_seed.h"
 
 namespace app {
+
+#ifndef SKY_CONSOLE
+void consolePoll() {}
+#else
 
 static void screenshot() {
     auto* row = (uint16_t*)heap_caps_malloc(kW * 2, MALLOC_CAP_SPIRAM);
@@ -67,11 +72,14 @@ void consolePoll() {
         } else if (!strcmp(line, "FORGETTEST")) {
             web::forgetTestData();
         } else if (!strcmp(line, "STATS")) {
+            Serial.printf("backlight=%u\n", M5.Display.getBrightness());
             Serial.printf("STATS unix=%.3f screen=%d selected=%d guide=%d aligned=%d follow=%d fov=%.0f az=%.0f alt=%.0f internal=%u psram=%u\n",
                           unixNow(), (int)state.screen, (int)state.selected.kind, (int)state.guide.kind, state.aligned, state.follow,
                           state.fov, state.viewAz, state.viewAlt, heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram());
         }
     }
 }
+
+#endif  // SKY_CONSOLE
 
 }  // namespace app
