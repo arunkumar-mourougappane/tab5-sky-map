@@ -182,16 +182,17 @@ void fetch() {
 }
 
 void task(void*) {
-    bool triedByItself = false;
+    uint32_t triedAt = 0;  // the last update it started by itself
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(500));
         bool connected = WiFi.status() == WL_CONNECTED;
-        // Once per start, when online and what we have is a day old.
-        bool due = !triedByItself && connected && millis() > 15000 && app::unixNow() - current.updatedAt > 86400;
+        // When online and what we have is a day old; after a failure, again in 6 hours.
+        bool due = connected && millis() > 15000 && app::unixNow() - current.updatedAt > 86400 &&
+                   (!triedAt || millis() - triedAt > 6 * 3600 * 1000UL);
         if (!wanted && !due) continue;
         bool asked = wanted;
         wanted = false;
-        if (due) triedByItself = true;
+        if (due) triedAt = millis();
         if (!connected) publish(State::NoWifi);
         else if (app::unixNow() - current.updatedAt < kMinGap) {
             if (asked) publish(State::TooSoon);
