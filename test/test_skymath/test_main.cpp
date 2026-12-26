@@ -3,6 +3,7 @@
 #include <netlist.h>
 #include <planets.h>
 #include <stdio.h>
+#include <websetup.h>
 #include <search.h>
 #include <sgp4.h>
 #include <skymath.h>
@@ -198,6 +199,35 @@ static void test_sgp4_rejects_and_looks() {
     TEST_ASSERT_FALSE(look(r, 0, 0, behind).sunlit);
 }
 
+static void test_web_setup_rules() {
+    TEST_ASSERT_TRUE(web::hostAllowed("192.168.4.1", "192.168.4.1", ""));
+    TEST_ASSERT_TRUE(web::hostAllowed("10.0.0.7:80", "192.168.4.1", "10.0.0.7"));
+    TEST_ASSERT_FALSE(web::hostAllowed("10.0.0.70", "192.168.4.1", "10.0.0.7"));
+    TEST_ASSERT_FALSE(web::hostAllowed("evil.example", "192.168.4.1", "10.0.0.7"));
+    TEST_ASSERT_FALSE(web::hostAllowed("", "192.168.4.1", ""));
+    TEST_ASSERT_TRUE(web::originAllowed("http://192.168.4.1", "192.168.4.1"));
+    TEST_ASSERT_FALSE(web::originAllowed("http://evil.example", "192.168.4.1"));
+    TEST_ASSERT_FALSE(web::originAllowed("", "192.168.4.1"));
+    TEST_ASSERT_FALSE(web::originAllowed("null", "192.168.4.1"));
+
+    web::Gate gate;
+    TEST_ASSERT_TRUE(gate.attempt("0000") == web::Unlock::Closed);  // never opened
+    gate.open(10042);
+    TEST_ASSERT_EQUAL_STRING("0042", gate.pin);
+    for (int i = 0; i < 4; i++) TEST_ASSERT_TRUE(gate.attempt("1111") == web::Unlock::Wrong);
+    TEST_ASSERT_TRUE(gate.attempt("0042") == web::Unlock::Ok);
+    TEST_ASSERT_TRUE(gate.attempt("1111") == web::Unlock::Closed);
+    TEST_ASSERT_TRUE(gate.attempt("0042") == web::Unlock::Closed);  // too late
+
+    float v;
+    TEST_ASSERT_TRUE(web::parseDegrees("-93.5 ", 180, v));
+    TEST_ASSERT_FLOAT_WITHIN(0.001f, -93.5f, v);
+    TEST_ASSERT_FALSE(web::parseDegrees("91", 90, v));
+    TEST_ASSERT_FALSE(web::parseDegrees("12abc", 90, v));
+    TEST_ASSERT_FALSE(web::parseDegrees("", 90, v));
+    TEST_ASSERT_FALSE(web::parseDegrees("nan", 90, v));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -210,6 +240,7 @@ int main() {
     RUN_TEST(test_utc_seconds);
     RUN_TEST(test_name_matching);
     RUN_TEST(test_saved_networks);
+    RUN_TEST(test_web_setup_rules);
     RUN_TEST(test_sun_moon_planets_against_horizons);
     RUN_TEST(test_parallax_and_precession);
     RUN_TEST(test_sgp4_reference_positions);
