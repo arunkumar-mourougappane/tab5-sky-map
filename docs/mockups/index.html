@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tab5 Sky Map prototype</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Tab5 Sky Map prototype</h1>
+  <p>Drag the sky to pan, scroll or +/− to zoom, tap an object. Stars, deep-sky objects and lines are the real catalog, for 40° N 90° W from 2026-12-26 21:00. The ISS, Moon, Jupiter, networks, GPS and battery are invented.</p>
+</header>
+<main>
+  <div id="stage">
+    <div id="dev">
+      <canvas id="sky" width="1280" height="720" tabindex="0" aria-label="Sky map. Arrow keys pan, plus and minus zoom. Use Search to choose an object."></canvas>
+      <div id="ui"></div>
+      <div id="dim"></div>
+    </div>
+  </div>
+  <aside aria-label="Prototype controls, not part of the device">
+    <h2>Turn the tablet</h2>
+    <div class="pad">
+      <button data-demo="up">Tilt up</button>
+      <button data-demo="left">Turn left</button><button data-demo="right">Turn right</button>
+      <button data-demo="down">Tilt down</button>
+    </div>
+    <h2>Simulate</h2>
+    <label><input type="checkbox" data-sim="noSD"> No SD card</label>
+    <label><input type="checkbox" data-sim="noFix"> No GPS fix</label>
+    <label><input type="checkbox" data-sim="offline"> No Wi-Fi in range</label>
+    <label><input type="checkbox" data-sim="lowBatt"> Battery low</label>
+    <label><input type="checkbox" data-sim="noBatt"> No battery fitted</label>
+    <label><input type="checkbox" data-sim="satDown"> Satellite server down</label>
+  </aside>
+</main>
+<p id="live" class="sr" role="status"></p>
+<script src="sky-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
