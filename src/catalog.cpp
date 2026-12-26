@@ -2,6 +2,7 @@
 #include <SD_MMC.h>
 
 #include "app.h"
+#include "sats.h"
 
 namespace app {
 
@@ -112,6 +113,8 @@ const char* objectName(const Selection& s, char* buffer, size_t size) {
         else snprintf(buffer, size, "%s", catalog.names + d.id);
     } else if (s.kind == Kind::Body) {
         snprintf(buffer, size, "%s", bodyName(s.index));
+    } else if (s.kind == Kind::Satellite) {
+        snprintf(buffer, size, "%s", sats::name(s.index));
     }
     return buffer;
 }
@@ -126,6 +129,9 @@ bool objectData(const Selection& s, sky::Vec& v, float& ra, float& dec, float& m
     } else if (s.kind == Kind::Body) {
         v = body(s.index).direction();
         ra = sky::wrap360(atan2f(v.y, v.x) / sky::kRad), dec = asinf(v.z) / sky::kRad, mag = body(s.index).mag;
+    } else if (s.kind == Kind::Satellite && sats::known(s.index)) {
+        v = sats::direction(s.index);
+        ra = sky::wrap360(atan2f(v.y, v.x) / sky::kRad), dec = asinf(constrain(v.z, -1.0f, 1.0f)) / sky::kRad, mag = 99;
     } else {
         return false;
     }

@@ -7,6 +7,7 @@
 
 #include "app.h"
 #include "net.h"
+#include "sats.h"
 
 namespace app {
 
@@ -26,7 +27,7 @@ struct Target {
 constexpr int kMaxTargets = 64;  // the keyboard alone needs 40
 Target targets[kMaxTargets];
 int targetCount;
-enum class List { Bright, Planets, Messier, Results };
+enum class List { Bright, Planets, Satellites, Messier, Results };
 List list = List::Bright;
 int listPage;
 char query[24];
@@ -462,6 +463,29 @@ void sheetValues() {
     d.fillRect(x + w, y + 186, 40, 28, p.panel);
     d.drawCircle(x + w + 8, y + 191, 4, p.ink);
 
+    if (state.selected.kind == Kind::Satellite) {
+        const sky::Look& l = sats::look(state.selected.index);
+        snprintf(s, sizeof s, "%.0f km away, %s", l.range, l.sunlit ? "sunlit" : "in shadow");
+        live(s, x, y + 222, 432, p.ink, &fonts::DejaVu24);
+        const sats::Pass& pass = sats::nextPass(state.selected.index);
+        if (!pass.found) {
+            live("No pass above 10 in the next day", x, y + 258, 432, p.ink, &fonts::DejaVu24);
+            live("", x, y + 298, 432, p.dim, &fonts::DejaVu24);
+            return;
+        }
+        time_t when = (time_t)(pass.now ? pass.set : pass.rise);
+        struct tm local;
+        localtime_r(&when, &local);
+        snprintf(s, sizeof s, "%s %02d:%02d:%02d", pass.now ? "Up now, until" : "Next pass", local.tm_hour, local.tm_min,
+                 local.tm_sec);
+        live(s, x, y + 258, 432, p.ink, &fonts::DejaVu24);
+        static const char* sides[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+        snprintf(s, sizeof s, "up to %.0f, from %s, %s", pass.highest, sides[(int)lroundf(pass.from / 45) % 8],
+                 pass.visible ? "visible" : "not visible");
+        live(s, x, y + 298, 432, pass.visible ? p.good : p.dim, &fonts::DejaVu24);
+        return;
+    }
+
     bool up;
     float seconds;
     auto track = riseSetOf(state.selected, up, seconds);
@@ -492,7 +516,9 @@ void sheet() {
     char name[32], s[64];
     objectName(state.selected, name, sizeof name);
     bool isBody = state.selected.kind == Kind::Body, isSun = isBody && state.selected.index == sky::kSun;
-    const char* kind = isBody ? (isSun ? "Star" : state.selected.index == sky::kMoon ? "Moon" : "Planet")
+    bool isSatellite = state.selected.kind == Kind::Satellite;
+    const char* kind = isSatellite ? "Satellite"
+                       : isBody    ? (isSun ? "Star" : state.selected.index == sky::kMoon ? "Moon" : "Planet")
                        : state.selected.kind == Kind::Star
                            ? "Star"
                            : types[min<int>(catalog.deep[state.selected.index].type, 19)];
@@ -507,20 +533,26 @@ void sheet() {
         snprintf(s, sizeof s, "Magnitude %.1f, %.2f AU away", mag, body(state.selected.index).distance());
     else if (mag > 90) snprintf(s, sizeof s, "Magnitude -");
     else snprintf(s, sizeof s, "Magnitude %.1f", mag);
-    words(s, x + 20, y + 222, p.ink);
+    if (!isSatellite) words(s, x + 20, y + 222, p.ink);
     sheetValues();
     int minutes = (int)lroundf(ra / 15 * 60) % 1440;
     snprintf(s, sizeof s, "RA %dh %02dm   Dec %+.1f", minutes / 60, minutes % 60, dec);
-    words(s, x + 20, y + 298, p.dim);
+    if (!isSatellite) words(s, x + 20, y + 298, p.dim);
+    else {
+        float age = sats::ageDays(state.selected.index);
+        snprintf(s, sizeof s, "Orbit data %.1f days old%s", age, age > 3 ? ", may be off" : "");
+        words(s, x + 20, y + 338, age > 3 ? p.warn : p.dim);
+    }
 
     if (isSun) {
         words("Never look at the Sun through", x + 20, y + 336, p.warn);
         words("binoculars or a telescope.", x + 20, y + 366, p.warn);
     }
-    int bw = (w - 36) / 2;
+    int bw = isSatellite ? w - 24 : (w - 36) / 2;  // nothing aligns on a moving satellite
     iconButton(x + 12, y + h - 100, bw, 88, Icon::Guide,
                [] { state.guide = state.selected, state.selected = {}, state.follow = true, dirty = true; }, true);
-    iconButton(x + 24 + bw, y + h - 100, bw, 88, Icon::Align, [] {
+    if (!isSatellite)
+        iconButton(x + 24 + bw, y + h - 100, bw, 88, Icon::Align, [] {
             state.alignOn = state.selected;
             go(Screen::Align);
         });
@@ -568,6 +600,7 @@ void settingsPage() {
     toggleRow(648, y + 300, "Messier and deep-sky rings", settings.deepSky ? "On" : "Off",
               [changed] { settings.deepSky = !settings.deepSky, changed(); });
     toggleRow(16, y + 400, "Wi-Fi networks", net::strength() ? "Connected" : "Off line", openNetworks);
+    toggleRow(648, y + 400, "Database updates", "", [] { go(Screen::Updates); });
 }
 
 void zonePage() {
@@ -652,8 +685,8 @@ void pageArrows(int& page, int top) {
 void browsePage() {
     pageFrame("Find an object");
     iconKeyboard(kW - 112, kBarH + 10);
-    static const char* titles[] = {"Bright now", "Planets", "Messier", "Results"};
-    for (int i = 0; i < (*query ? 4 : 3); i++) {
+    static const char* titles[] = {"Bright now", "Planets", "Satellites", "Messier", "Results"};
+    for (int i = 0; i < (*query ? 5 : 4); i++) {
         int x = 16 + i * 236;
         button(x, kBarH + 110, 224, 88, [i] { list = (List)i, listPage = 0, dirty = true; }, list == (List)i);
         words(titles[i], x + 112, kBarH + 154, list == (List)i ? p.onAccent : p.ink, &fonts::DejaVu24,
@@ -662,6 +695,7 @@ void browsePage() {
     static Selection items[128];
     int count = list == List::Bright ? brightUp(items, 60)
                 : list == List::Planets ? planetList(items, 128)
+                : list == List::Satellites ? satelliteList(items, 128)
                 : list == List::Messier ? messierList(items, 128)
                                         : searchCatalog(query, items, 60);
     constexpr int kRows = 4;
@@ -669,7 +703,11 @@ void browsePage() {
     listPage = constrain(listPage, 0, pages - 1);
     sky::Matrix m = horizonNow();
     int y = kBarH + 208;
-    if (!count) words(list == List::Results ? "No match. Try Vega or M31." : "Nothing to list.", 40, y + 30, p.ink);
+    if (!count)
+        words(list == List::Results      ? "No match. Try Vega or M31."
+              : list == List::Satellites ? "No orbit data yet. Connect Wi-Fi, then Settings, Database updates."
+                                         : "Nothing to list.",
+              40, y + 30, p.ink);
     for (int i = listPage * kRows; i < min(count, (listPage + 1) * kRows); i++, y += 100) {
         Selection what = items[i];
         char label[72], where[24];
@@ -1057,6 +1095,43 @@ void animate() {
     d.endWrite();
 }
 
+void updatesPage() {
+    pageFrame("Database updates");
+    sats::Status st = sats::status();
+    int y = kBarH + 112, known = 0;
+    for (int i = 0; i < sats::kCount; i++) known += sats::known(i);
+    panel(16, y, kW - 32, 190, 28);
+    words("Satellite orbits", 44, y + 22, p.ink, &fonts::DejaVu40);
+    char s[96];
+    if (st.updatedAt > 0) {
+        int minutes = (int)((unixNow() - st.updatedAt) / 60);
+        snprintf(s, sizeof s, "%d of %d satellites. Updated %d %s ago from %s.", known, sats::kCount,
+                 minutes < 120 ? minutes : minutes / 60, minutes < 120 ? "min" : "hours", st.source);
+    } else {
+        snprintf(s, sizeof s, "%d of %d satellites. Never updated.", known, sats::kCount);
+    }
+    words(s, 44, y + 86, p.ink);
+    const char* note = st.state == sats::State::Fetching  ? "Updating..."
+                       : st.state == sats::State::Done    ? "Updated."
+                       : st.state == sats::State::TooSoon ? "Already current. The sources allow one update every 2 hours."
+                       : st.state == sats::State::NoWifi  ? "No Wi-Fi. Connect, then try again."
+                       : st.state == sats::State::Failed  ? "Could not get new orbits. The old ones are kept."
+                                                          : "Updates by itself once a day when Wi-Fi is on.";
+    uint16_t color = st.state == sats::State::Done     ? p.good
+                     : st.state == sats::State::Failed ? p.bad
+                     : st.state == sats::State::NoWifi ? p.warn
+                                                       : p.dim;
+    words(note, 44, y + 132, color);
+    button(kW - 300, y + 50, 260, 92, [] { sats::requestUpdate(); }, true);
+    words("Update now", kW - 170, y + 96, p.onAccent, &fonts::DejaVu24, textdatum_t::middle_center);
+
+    panel(16, y + 206, kW - 32, 130, 28);
+    words("Stars and deep-sky objects", 44, y + 228, p.ink, &fonts::DejaVu40);
+    snprintf(s, sizeof s, "%d stars, %d deep-sky objects on the card. Updating these over Wi-Fi is not set up yet.",
+             catalog.starCount, catalog.deepCount);
+    words(s, 44, y + 290, p.dim);
+}
+
 // Align: tablet flat, top edge at a known object, then confirm.
 bool isSunSelection(const Selection& s) { return s.kind == Kind::Body && s.index == sky::kSun; }
 
@@ -1147,6 +1222,7 @@ void redraw() {
         case Screen::Password: typingPage(); break;
         case Screen::Networks: networksPage(); break;
         case Screen::Scan: scanPage(); break;
+        case Screen::Updates: updatesPage(); break;
         case Screen::Align: alignPage(); break;
     }
 }
@@ -1192,6 +1268,12 @@ void uiRefresh() { dirty = true; }
 
 void uiFrame() {
     updateBodies();
+    sats::update();
+    static uint32_t satsSeen = 0;
+    if (sats::revision() != satsSeen) {
+        satsSeen = sats::revision();
+        if (state.screen == Screen::Updates) dirty = true;
+    }
     watchNetwork();
     Shown now = current();
     bool barChanged = memcmp(&now, &shown, sizeof now) != 0;

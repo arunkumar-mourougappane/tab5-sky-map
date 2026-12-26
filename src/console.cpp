@@ -2,6 +2,7 @@
 // SHOT replies "SHOT 640 360\n" and then raw little-endian-swapped RGB565, half size.
 #include "app.h"
 #include "net.h"
+#include "sats.h"
 #include "wifi_seed.h"
 
 namespace app {
@@ -53,6 +54,12 @@ void consolePoll() {
             net::join("skymap-no-such-network", "not-a-password");
         } else if (!strcmp(line, "FAILJOIN password") && kWifiSeedCount) {  // the first .env network, wrongly
             net::join(kWifiSeeds[0].ssid, "not-the-password");
+        } else if (!strcmp(line, "SATS")) {
+            for (int i = 0; i < sats::kCount; i++)
+                if (sats::known(i))
+                    Serial.printf("SAT %s alt=%.1f az=%.1f range=%.0f lit=%d age=%.2f\n", sats::name(i), sats::look(i).altitude,
+                                  sats::look(i).azimuth, sats::look(i).range, sats::look(i).sunlit, sats::ageDays(i));
+            Serial.println("SATSEND");
         } else if (!strcmp(line, "STATS")) {
             Serial.printf("STATS unix=%.3f screen=%d selected=%d guide=%d aligned=%d follow=%d fov=%.0f az=%.0f alt=%.0f internal=%u psram=%u\n",
                           unixNow(), (int)state.screen, (int)state.selected.kind, (int)state.guide.kind, state.aligned, state.follow,

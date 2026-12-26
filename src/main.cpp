@@ -1,6 +1,7 @@
 // Tab5 sky map.
 #include "app.h"
 #include "net.h"
+#include "sats.h"
 
 using namespace app;
 
@@ -14,6 +15,7 @@ void setup() {
     startSensors();
     uiBegin();
     net::start();
+    sats::begin();
     Serial.printf("[sky] card=%d stars=%d deep=%d lines=%d psram_free=%u internal_free=%u\n", state.card,
                   catalog.starCount, catalog.deepCount, catalog.lineCount, ESP.getFreePsram(),
                   heap_caps_get_free_size(MALLOC_CAP_INTERNAL));

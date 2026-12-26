@@ -125,3 +125,10 @@ Two ways in: the tablet's own access point (WPA2, random password shown as a QR 
 | No network | Everything except updates |
 | Not aligned | Map works; directions marked untrusted |
 | PPA stalls | CPU copy |
+
+## Satellites as built
+
+- Eight satellites that can be seen by eye: ISS, Tiangong, Terra, Aqua, ALOS-2, NOAA 19, the ACS3 solar sail and BlueWalker 3. Positions use near-Earth SGP4 (`lib/skymath/src/sgp4.h`).
+- Orbits come from CelesTrak where it can be reached, otherwise SatNOGS (data from Space-Track), with AMSAT as a last resort for the station. HTTPS certificates are checked.
+- `/skymap/sats.txt` holds the element lines. A new file is written as `sats.new` and swapped in, keeping `sats.old`, which is read if the swap was interrupted.
+- One update at most every 2 hours, remembered across restarts; one by itself per start when the data is a day old.

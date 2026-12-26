@@ -41,7 +41,7 @@ struct Settings {
     uint8_t zone = 2;  // index into kZones
 };
 
-enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing, Networks, Scan, Password };
+enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing, Networks, Scan, Password, Updates };
 
 // Display only: all calculation is in universal time.
 struct Zone {
@@ -62,7 +62,7 @@ constexpr Zone kZones[] = {{"Universal (UT)", "UTC0"},
                            {"Japan", "JST-9"}};
 constexpr int kZoneCount = sizeof kZones / sizeof *kZones;
 void applyZone();
-enum class Kind { None, Star, Deep, Body };
+enum class Kind { None, Star, Deep, Body, Satellite };
 
 struct Selection {
     Kind kind = Kind::None;
@@ -111,6 +111,7 @@ int searchCatalog(const char* query, Selection* out, int max);
 int brightUp(Selection* out, int max);  // stars above the horizon, brightest first
 int messierList(Selection* out, int max);
 int planetList(Selection* out, int max);
+int satelliteList(Selection* out, int max);
 
 // sensors.cpp
 extern SemaphoreHandle_t i2cLock;

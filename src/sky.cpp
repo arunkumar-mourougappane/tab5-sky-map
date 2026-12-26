@@ -1,6 +1,7 @@
 // The star map. Only what moved is erased and redrawn, straight into the panel: repainting
 // the whole frame costs 80 ms. It draws between the status bar and the dock.
 #include "app.h"
+#include "sats.h"
 
 namespace app {
 
@@ -283,6 +284,29 @@ void drawSky(const Camera& camera, bool cleared) {
         old = {x, y, radius, visible};
     }
 
+    // Satellites above the horizon: diamonds, grey while in the Earth's shadow.
+    static Dot satelliteDots[sats::kCount];
+    for (int i = 0; i < sats::kCount; i++) {
+        Dot& old = satelliteDots[i];
+        if (cleared) old = {};
+        int16_t x = 0, y = 0;
+        bool visible = sats::known(i) && sats::look(i).altitude > 0 && project(view.cam * sats::direction(i), x, y) &&
+                       inside(x, y);
+        if (old.radius && (x != old.x || y != old.y || !visible)) {
+            d.fillRect(old.x - 9, old.y - 9, 19, 19, TFT_BLACK);
+            d.setTextColor(TFT_BLACK);
+            d.drawString(sats::name(i), old.x + 14, old.y + 4);
+        }
+        if (visible) {
+            uint16_t color = sats::look(i).sunlit ? rgb(120, 255, 190) : rgb(120, 130, 140);
+            d.fillTriangle(x - 8, y, x + 8, y, x, y - 8, color);
+            d.fillTriangle(x - 8, y, x + 8, y, x, y + 8, color);
+            d.setTextColor(color);
+            d.drawString(sats::name(i), x + 14, y + 4);
+        }
+        old = {x, y, (int8_t)visible, visible};
+    }
+
     // Ring around the selected object, centre mark, and the arrow while guiding.
     static Dot ring;
     if (cleared) ring = {};
@@ -352,6 +376,8 @@ bool pickObject(int x, int y, Selection& out) {
     }
     for (int i = 0; i < deepCount; i++) offer(Kind::Deep, deepShown[i], catalog.deep[deepShown[i]].v, 4);
     for (int i = 0; i < sky::kBodies; i++) offer(Kind::Body, i, body(i).direction(), 0);
+    for (int i = 0; i < sats::kCount; i++)
+        if (sats::known(i) && sats::look(i).altitude > 0) offer(Kind::Satellite, i, sats::direction(i), 0);
     if (!count) return false;
 
     static int lastX = -1000, lastY = -1000;

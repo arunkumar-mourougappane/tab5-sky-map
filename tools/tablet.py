@@ -2,7 +2,7 @@
 """Drive the running application over USB serial: tap, drag and take screenshots.
 
 Usage: tablet.py PORT step [step ...]
-  steps: mask  failjoin:away|password  wait:SECONDS  tap:X,Y  drag:X0,Y0,X1,Y1  stats  clock  shot:FILE.png  log:SECONDS
+  steps: mask  failjoin:away|password  wait:SECONDS  tap:X,Y  drag:X0,Y0,X1,Y1  stats  clock  sats  shot:FILE.png  log:SECONDS
 "mask" hides Wi-Fi network names on screen; use it before any screenshot that could show them.
 Opening the port resets the tablet, so one run is one session. Needs pyserial
 (PlatformIO's Python has it). Screenshots are half size (640 x 360).
@@ -87,6 +87,9 @@ def main():
         elif kind == "mask":
             port.write(b"MASK\n")
             time.sleep(0.6)
+        elif kind == "sats":
+            port.write(b"SATS\n")
+            lines(port, 3, until="SATSEND")
         elif kind == "stats":
             port.write(b"STATS\n")
             lines(port, 3, until="STATS")

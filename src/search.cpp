@@ -4,6 +4,7 @@
 #include <algorithm>
 
 #include "app.h"
+#include "sats.h"
 
 namespace app {
 
@@ -45,6 +46,8 @@ int searchCatalog(const char* text, Selection* out, int max) {
     }
     for (int i = 0; i < sky::kBodies; i++)
         offer(sky::matchName(query, bodyName(i)), body(i).mag, {Kind::Body, i});
+    for (int i = 0; i < sats::kCount; i++)
+        if (sats::known(i)) offer(sky::matchName(query, sats::name(i)), 0, {Kind::Satellite, i});
     int n = std::min(count, max);
     for (int i = 0; i < n; i++) out[i] = hits[i].what;
     return n;
@@ -53,6 +56,8 @@ int searchCatalog(const char* text, Selection* out, int max) {
 int brightUp(Selection* out, int max) {
     sky::Matrix m = horizonNow();
     int n = 0;
+    for (int i = 0; i < sats::kCount && n < max; i++)  // a lit satellite overhead comes first
+        if (sats::known(i) && sats::look(i).altitude > 10 && sats::look(i).sunlit) out[n++] = {Kind::Satellite, i};
     // The Moon and the planets you can see by eye come first. The Sun is left out.
     for (int i : {sky::kMoon, sky::kVenus, sky::kJupiter, sky::kMars, sky::kSaturn, sky::kMercury})
         if (n < max && (m * body(i).direction()).z > 0) out[n++] = {Kind::Body, i};
@@ -65,6 +70,13 @@ int brightUp(Selection* out, int max) {
 int planetList(Selection* out, int max) {
     int n = 0;
     for (int i = 0; i < sky::kBodies && n < max; i++) out[n++] = {Kind::Body, i};
+    return n;
+}
+
+int satelliteList(Selection* out, int max) {
+    int n = 0;
+    for (int i = 0; i < sats::kCount && n < max; i++)
+        if (sats::known(i)) out[n++] = {Kind::Satellite, i};
     return n;
 }
 

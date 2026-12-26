@@ -23,7 +23,7 @@ Each milestone ends with a check on the tablet.
 | 2 | Search with on-screen keyboard, bright-now and Messier lists | **Built**, driven over serial on the tablet; typing by hand not yet checked |
 | 3 | Wi-Fi: saved networks, scan, password entry, animated joining | **Built**, driven over serial on the tablet; typing a real password and forgetting a network not yet tried |
 | 4 | Sun, Moon, planets, top-bar compass | **Built**, positions tested against JPL Horizons; not yet checked against the real sky |
-| 5 | Satellites and database updates | Needs a reachable satellite source |
+| 5 | Satellites, passes and orbit updates | **Built**. ISS position agrees with a live tracker to about 1 km; no pass yet watched in the sky; star catalog updates not built |
 | 6 | Web setup | |
 
 The app draws its own controls with M5GFX; LVGL and the PPA path in the architecture are not used.
