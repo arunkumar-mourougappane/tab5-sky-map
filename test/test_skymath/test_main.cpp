@@ -1,5 +1,7 @@
 // Host tests: pio test -e native
 #include <astro.h>
+#include <netlist.h>
+#include <stdio.h>
 #include <search.h>
 #include <skymath.h>
 #include <unity.h>
@@ -95,6 +97,28 @@ static void test_name_matching() {
     TEST_ASSERT_EQUAL_INT(-1, matchName("vega", ""));
 }
 
+static void test_saved_networks() {
+    static net::SavedList list;
+    TEST_ASSERT_TRUE(list.put("home", "password1"));
+    TEST_ASSERT_TRUE(list.put("open", ""));
+    TEST_ASSERT_TRUE(list.put("home", "password2"));
+    TEST_ASSERT_EQUAL_INT(2, list.count);
+    TEST_ASSERT_EQUAL_STRING("password2", list.items[list.find("home")].password);
+    TEST_ASSERT_FALSE(list.put("", "password1"));
+    TEST_ASSERT_FALSE(list.put("a name that is far too long to be valid", ""));
+    list.remove("home");
+    TEST_ASSERT_EQUAL_INT(1, list.count);
+    TEST_ASSERT_EQUAL_INT(0, list.find("open"));
+    for (int i = 0; i < net::kMaxSaved - 1; i++) {
+        char name[8];
+        snprintf(name, sizeof name, "n%d", i);
+        TEST_ASSERT_TRUE(list.put(name, ""));
+    }
+    TEST_ASSERT_FALSE(list.put("one too many", ""));
+    TEST_ASSERT_TRUE(list.put("open", "password3"));  // updating still works when full
+    TEST_ASSERT_TRUE(net::hashText(net::hashText(1, "ab"), "c") != net::hashText(net::hashText(1, "a"), "bc"));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -106,5 +130,6 @@ int main() {
     RUN_TEST(test_guidance_angles);
     RUN_TEST(test_utc_seconds);
     RUN_TEST(test_name_matching);
+    RUN_TEST(test_saved_networks);
     return UNITY_END();
 }
