@@ -1,0 +1,60 @@
+// Host tests: pio test -e native
+#include <skymath.h>
+#include <unity.h>
+
+using namespace sky;
+
+static void near(Vec want, Vec got, float tol = 0.01f) {
+    TEST_ASSERT_FLOAT_WITHIN(tol, want.x, got.x);
+    TEST_ASSERT_FLOAT_WITHIN(tol, want.y, got.y);
+    TEST_ASSERT_FLOAT_WITHIN(tol, want.z, got.z);
+}
+
+// Screen up, sensor x = east, y = north. Turning the body left by 90 degrees about
+// "up" leaves sensor x pointing north.
+static void test_gyro_turns_the_world_the_opposite_way() {
+    Attitude a;
+    a.reset({0, 0, 1});
+    near({1, 0, 0}, a.toWorld({1, 0, 0}));
+    for (int i = 0; i < 1000; i++) a.update({0, 0, kPi / 2}, {0, 0, 1}, 0.001f);
+    near({0, 1, 0}, a.toWorld({1, 0, 0}));
+    near({0, 0, 1}, a.toWorld({0, 0, 1}));
+}
+
+static void test_accelerometer_corrects_tilt_but_not_heading() {
+    Attitude a;
+    a.reset({0, 0, 1});
+    Vec tilted = unit({0.3f, 0, 1});
+    for (int i = 0; i < 2000; i++) a.update({0, 0, 0}, tilted, 0.005f);
+    near(tilted, a.up, 0.02f);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 0, a.north.x);
+}
+
+static void test_shaking_is_ignored() {
+    Attitude a;
+    a.reset({0, 0, 1});
+    for (int i = 0; i < 100; i++) a.update({0, 0, 0}, {2, 0, 0}, 0.005f);
+    near({0, 0, 1}, a.up);
+}
+
+static void test_horizon_places_pole_and_zenith() {
+    Matrix m = horizon(40, 0);
+    Vec pole = m * equatorial(0, 90);
+    near({0, cosf(40 * kRad), sinf(40 * kRad)}, pole);
+    near({0, 0, 1}, m * equatorial(0, 40));  // on the meridian at dec = latitude
+    TEST_ASSERT_TRUE((horizon(0, 0) * equatorial(90, 0)).x > 0.99f);  // hour angle -6 h is due east
+}
+
+static void test_sidereal_time_at_j2000() {
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 280.46f, siderealDeg(946728000.0, 0));
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
+    RUN_TEST(test_accelerometer_corrects_tilt_but_not_heading);
+    RUN_TEST(test_shaking_is_ignored);
+    RUN_TEST(test_horizon_places_pole_and_zenith);
+    RUN_TEST(test_sidereal_time_at_j2000);
+    return UNITY_END();
+}
