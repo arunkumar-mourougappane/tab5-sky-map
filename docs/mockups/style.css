@@ -64,3 +64,105 @@ button.b,.row{font:600 28px system-ui;color:var(--ink);cursor:pointer}
 .phone input,.phone button{display:block;width:100%;font:inherit;padding:12px;border-radius:8px;border:1px solid #69728a;margin:4px 0}
 .phone button{background:#1a55ad;color:#fff;cursor:pointer}
 .qr{width:250px;height:250px;border:14px solid #fff;background:repeating-conic-gradient(#000 0 25%,#fff 0 50%) 0 0/34px 34px}
+
+/* Depth: light falls from above. Panels are raised glass, controls have a lit top edge. */
+:root{--glass:linear-gradient(180deg,#2b3a60ee,#141d35f2);--face:linear-gradient(180deg,#34456f,#1b2644);--lit:inset 0 1px 0 #ffffff30;--lift:0 14px 34px #000000a0;--edge:#8aa6e055}
+#dev.night{--glass:linear-gradient(180deg,#2a0502f2,#140100f5);--face:linear-gradient(180deg,#350803,#1c0200);--lit:inset 0 1px 0 #ff5a4d2a;--edge:#ff5a4d55}
+.b,button.b{background:var(--face);background-color:var(--panel2);border:1px solid var(--edge);border-radius:22px;box-shadow:var(--lit),0 6px 16px #00000088}
+button.b:active{transform:translateY(2px);box-shadow:var(--lit),0 2px 6px #00000088}
+#dev .b.pri{background:linear-gradient(180deg,#a9d6ff,#5aa2f4);background-color:#7cbcff;border-color:#cfe6ff;box-shadow:inset 0 1px 0 #ffffffaa,0 6px 22px #4c9bff77}
+#dev.night .b.pri{background:linear-gradient(180deg,#5a0e08,#360502);background-color:#4a0a06;border:5px solid var(--line);box-shadow:none}
+#dev .b.danger{border-color:var(--bad)}
+.bar{height:98px;padding:8px 12px 2px;background:none;border:0;pointer-events:none!important}
+.pill{display:flex;height:88px;background:var(--glass);background-color:var(--panel);border:1px solid var(--edge);border-radius:28px;box-shadow:var(--lit),var(--lift);pointer-events:auto;overflow:hidden}
+.pill button{min-width:88px;justify-content:center}
+.page{top:98px}
+.page,.page.full{background:radial-gradient(120% 90% at 50% 0%,#1a2a55,var(--bg) 70%);background-color:var(--bg)}
+.page.full{top:0}
+#dev.night .page{background:radial-gradient(120% 90% at 50% 0%,#240300,#0a0000 70%);background-color:var(--bg)}
+.sheet{top:104px;right:12px;bottom:12px;gap:10px;border:1px solid var(--edge);border-radius:32px;background:var(--glass);background-color:var(--panel);box-shadow:var(--lit),var(--lift)}
+.dock{left:12px;right:12px;bottom:12px;padding:12px;border:1px solid var(--edge);border-radius:34px;background:var(--glass);background-color:var(--panel);box-shadow:var(--lit),var(--lift)}
+.b.tool{flex-direction:column;gap:2px;min-height:96px;font-size:26px}
+.card,.float{background:var(--glass);background-color:var(--panel);border:1px solid var(--edge);border-radius:28px;box-shadow:var(--lit),var(--lift)}
+button.b.float{background:var(--face)}
+.row{margin-bottom:8px;border:1px solid var(--edge);border-radius:20px;background:linear-gradient(180deg,#222f52cc,#131b31cc);background-color:var(--panel);box-shadow:var(--lit)}
+#dev.night .row{background:var(--face);background-color:var(--panel)}
+.row{min-height:90px;padding:0 22px}
+#dev h2{letter-spacing:-.5px;font-weight:750}
+.tag{display:inline-block;font-size:24px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--acc)}
+.dial{position:relative;display:flex;align-items:center}
+.reading{position:absolute;right:0;top:20px;text-align:right;display:flex;flex-direction:column;max-width:250px}
+.reading b{font-size:64px;line-height:1;font-variant-numeric:tabular-nums}
+.reading span{font-size:24px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat{display:flex;flex-direction:column;padding:6px 16px;border-radius:18px;background:#00000040;border:1px solid var(--edge)}
+.stat span{font-size:24px}.stat b{font-size:30px;font-variant-numeric:tabular-nums}
+.field{box-shadow:inset 0 3px 10px #000000aa}
+.prog{box-shadow:inset 0 2px 6px #000000aa}.prog i{box-shadow:0 0 14px var(--acc)}
+.acts{display:flex;gap:10px}.acts .b{flex:1;min-height:96px;padding:0 10px;line-height:1.1}
+.sheet>*{flex:none}
+.sheet>.sp{flex:1}
+
+/* Symbol-only controls */
+.b.sym{display:flex;align-items:center;justify-content:center;min-width:96px;min-height:96px;padding:0}
+.b.sym svg{width:52px;height:46px}
+.dock .b.sym{flex:1}
+.head .b.sym{min-width:96px;font-size:56px}
+.b.alert{position:relative}
+.b.alert::after{content:"!";position:absolute;top:8px;right:calc(50% - 52px);width:36px;height:36px;border-radius:18px;background:var(--warn);color:#000;font:800 28px/36px system-ui}
+.pill button{gap:8px;padding:0 18px}
+.pill svg{width:42px;height:38px}
+.pill .warn{color:var(--warn)}.pill .bad{color:var(--bad)}.pill .good{color:var(--good)}.pill .dim{color:var(--dim)}
+#dev.night .b.alert::after{background:var(--line)}
+.head .b.sym{min-height:88px;height:88px}
+
+/* One button shape everywhere. Inside a container the button is inset, with a radius that
+   follows the container's (inner = outer - gap), and casts no shadow of its own. */
+.b,button.b{border:2px solid var(--edge);border-radius:20px;box-shadow:var(--lit),0 3px 8px #00000066}
+.row{border-radius:26px}
+.row:has(.b){min-height:104px;padding:6px 6px 6px 22px;margin-bottom:6px;gap:12px}
+.row .b{min-width:184px;box-shadow:var(--lit)}
+.row .b.sym{min-width:184px;min-height:88px}
+#dev .row .b.pri{box-shadow:inset 0 1px 0 #ffffffaa}
+.kb .b{border-radius:16px;box-shadow:var(--lit)}
+.pill button{border-radius:26px}
+.pill button:focus-visible{outline-offset:-5px}
+/* A full page covers the whole panel, so the map does not show in a strip behind the status bar. */
+.page{top:0;padding-top:98px}
+.page.full{padding-top:0}
+.page .head{padding:4px 20px 8px}
+.page .body{padding-bottom:4px}
+/* The status bar stays above full pages. Rows with buttons fit five to a screen. */
+.bar{z-index:2}
+.row:has(.b){min-height:100px;padding:5px 6px 5px 22px}
+.page .body .row:last-child{margin-bottom:0}
+.page .head{padding:0 20px 6px}
+/* Stacked actions in a card share one width. */
+.card p>.b:only-child{width:100%}
+.scrim{z-index:3}
+/* Header controls keep clear of the status bar (10 px) and of the content (8 px). */
+.page{padding-top:106px}
+.page.full{padding-top:0}
+.page .head{padding:0 20px 8px}
+.page .body{padding-bottom:0}
+.page .body+.head{padding-bottom:12px}
+.row:has(.b){min-height:100px;margin-bottom:4px}
+/* One 7 px rhythm between stacked rows, chips included. Five faults still fit on Status. */
+.page{padding-top:104px}
+.page.full{padding-top:0}
+.row{margin-bottom:8px}
+.row:has(.b){min-height:98px;padding:4px 6px 4px 22px;margin-bottom:7px}
+.chips{margin-bottom:8px}
+
+/* Typing screens keep clear of the panel's top and bottom edges. */
+.page.full .head{padding:10px 12px 6px}
+.full .kb{padding-bottom:12px}
+/* Cards stack their contents with one gap; a lone action fills the card. */
+.card{display:flex;flex-direction:column;gap:14px}
+.card p,.card p+p{margin:0!important}
+/* Disabled is flat, so it cannot be mistaken for pressable. */
+#dev .b[disabled]{background:transparent;border:2px dashed var(--edge);box-shadow:none;color:var(--dim);opacity:.7}
+.stat:only-child{grid-column:span 2}
+/* Empty and waiting states sit in a panel like everything else. */
+.page .body>p:not(.dim){padding:28px;border:1px solid var(--edge);border-radius:26px;background:var(--glass);background-color:var(--panel)}
+.phone{height:calc(100% - 14px);margin:0 auto 14px}

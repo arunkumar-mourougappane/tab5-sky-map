@@ -66,45 +66,114 @@ function camera() {
   const k = 640 / (2 * Math.tan(v.fov * D / 4));
   return { f, r, u, dot, project(p) { const z = dot(p, f); if (z < -0.3) return null; const s = 2 * k / (1 + z); return [640 + dot(p, r) * s, 360 - dot(p, u) * s]; } };
 }
+/* Pre-rendered soft discs, so glows cost one image copy each. */
+const sprites = {};
+function glow(color) {
+  if (!sprites[color]) {
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), fill = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    fill.addColorStop(0, color + "ff"); fill.addColorStop(.18, color + "b0"); fill.addColorStop(.45, color + "30"); fill.addColorStop(1, color + "00");
+    g.fillStyle = fill; g.fillRect(0, 0, 64, 64); sprites[color] = c;
+  }
+  return sprites[color];
+}
+const halo = (color, x, y, r, alpha) => { ctx.globalAlpha = alpha; ctx.drawImage(glow(color), x - r, y - r, 2 * r, 2 * r); };
+/* Milky Way: soft patches along the galactic equator, denser toward the centre. Positions of the band are real; texture is not. */
+const MILKY = (() => {
+  const C = [-0.0548755, -0.8734371, -0.4838350], N = [-0.8676661, -0.1980764, 0.4559838];
+  const Y = [N[1] * C[2] - N[2] * C[1], N[2] * C[0] - N[0] * C[2], N[0] * C[1] - N[1] * C[0]];
+  let seed = 7; const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  return Array.from({ length: 420 }, (_, i) => {
+    const l = (i % 140) / 140 * 2 * Math.PI + random() * .05, near = (1 + Math.cos(l)) / 2, b = (random() - .5) * (random() * .34);
+    const v = [0, 1, 2].map(k => (Math.cos(l) * C[k] + Math.sin(l) * Y[k]) * Math.cos(b) + N[k] * Math.sin(b));
+    return { ra: Math.atan2(v[1], v[0]) / D, dec: Math.asin(v[2]) / D, size: 5 + near * 6 + random() * 4, alpha: .035 + near * .055 };
+  });
+})();
 function draw() {
-  const n = S.night, C = camera(), t = lst();
-  const col = n ? { bg: "#0a0000", line: "#8a2a22", hor: "#a8352c", text: "#ff5a4d", star: () => "#ff5a4d", deep: "#e8483c", sel: "#ff5a4d" }
-    : { bg: "#05070d", line: "#47649c", hor: "#4f9a6c", text: "#c3cfea", star: bv => bv < 0 ? "#aecbff" : bv < .6 ? "#eef2ff" : bv < 1.2 ? "#ffe9b8" : "#ffc08a", deep: "#ff9ad5", sel: "#7cbcff" };
-  ctx.fillStyle = col.bg; ctx.fillRect(0, 0, 1280, 720); ctx.lineWidth = 2;
+  const n = S.night, C = camera(), t = lst(), scale = 80 / S.view.fov;
+  const col = n ? { line: "#8a2a22", hor: "#c8473c", text: "#ff5a4d", star: () => "#ff5a4d", deep: "#e8483c", sel: "#ff5a4d", sat: "#ff5a4d",
+      sky: ["#1d0300", "#0e0100", "#050000"], ground: ["rgba(30,3,0,.86)", "rgba(8,0,0,.95)"], milky: "#701008", rim: "255,70,55" }
+    : { line: "#6f95d8", hor: "#8fd6b0", text: "#dbe6ff", star: bv => bv < 0 ? "#aecbff" : bv < .6 ? "#eef2ff" : bv < 1.2 ? "#ffe6ae" : "#ffbd85", deep: "#ff9ad5", sel: "#8fd0ff", sat: "#ffc65c",
+      sky: ["#2a4478", "#101c40", "#04071a"], ground: ["rgba(12,30,30,.86)", "rgba(3,8,10,.96)"], milky: "#8fa6e6", rim: "120,200,210" };
+  const horizon = C.project(vecAltAz(S.view.az, 0)), hy = horizon ? horizon[1] : 1400;
+  const air = ctx.createLinearGradient(0, hy, 0, hy - 760);
+  col.sky.forEach((c, i) => air.addColorStop([0, .35, 1][i], c));
+  ctx.fillStyle = air; ctx.fillRect(0, 0, 1280, 720);
+
+  ctx.globalCompositeOperation = "lighter";
+  for (const m of MILKY) { const q = C.project(enu(m.ra, m.dec, t)); if (q) halo(col.milky, q[0], q[1], m.size * 11 * scale, m.alpha); }
+  ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+
   const path = pts => { ctx.beginPath(); let pen = false; for (const p of pts) { const q = C.project(p); if (!q) { pen = false; continue; } pen ? ctx.lineTo(...q) : ctx.moveTo(...q); pen = true; } ctx.stroke(); };
-  if (S.lines) { ctx.strokeStyle = col.line; for (const l of LINES) path(l.map(([ra, dec]) => enu(ra, dec, t))); }
-  ctx.strokeStyle = col.hor; path(Array.from({ length: 121 }, (_, i) => vecAltAz(i * 3, 0)));
-  ctx.font = "600 30px system-ui"; ctx.fillStyle = col.hor;
-  ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((label, i) => { const q = C.project(vecAltAz(i * 45, 0)); if (q) ctx.fillText(label, q[0] - 12, q[1] + 34); });
-  const limit = S.noSD ? 4 : S.mag, used = [];
-  const label = (text, x, y) => {                      // skip labels that would overlap
-    const w = ctx.measureText(text).width, box = [x, y - 24, x + w, y + 6];
-    if (used.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
-    used.push(box); ctx.fillText(text, x, y);
-  };
-  const names = [];
+  if (S.lines) {
+    const figures = LINES.map(l => l.map(([ra, dec]) => enu(ra, dec, t)));
+    ctx.strokeStyle = col.line;
+    ctx.globalAlpha = .12; ctx.lineWidth = 7; figures.forEach(path);
+    ctx.globalAlpha = .55; ctx.lineWidth = 1.6; figures.forEach(path);
+    ctx.globalAlpha = 1;
+  }
+
+  const limit = S.noSD ? 4 : S.mag, names = [];
   for (const [ra, dec, mag, bv, name] of STARS) {
     if (mag > limit) break;                            // brightest first, as in stars.bin
     const p = enu(ra, dec, t), q = C.project(p);
-    if (!q || q[0] < -10 || q[0] > 1290 || q[1] < -10 || q[1] > 730) continue;
-    ctx.globalAlpha = p[2] < 0 ? .3 : 1; ctx.fillStyle = col.star(bv);
-    ctx.beginPath(); ctx.arc(q[0], q[1], Math.max(1.5, (6.6 - mag) * 1.05), 0, 7); ctx.fill();
-    if (name && mag < (S.view.fov < 50 ? 4 : 1.8)) names.push([name, q, p[2] < 0]);
+    if (!q || q[0] < -20 || q[0] > 1300 || q[1] < -20 || q[1] > 740) continue;
+    const color = col.star(bv), r = Math.max(1, (6.4 - mag) * .85);
+    if (mag < 2.6 && !n) halo(color, q[0], q[1], r * 5, .65);
+    ctx.globalAlpha = Math.min(1, .35 + (6.5 - mag) / 4); ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(q[0], q[1], r, 0, 7); ctx.fill();
+    if (mag < .7 && !n) { ctx.globalAlpha = .35; ctx.strokeStyle = color; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(q[0] - r * 4, q[1]); ctx.lineTo(q[0] + r * 4, q[1]); ctx.moveTo(q[0], q[1] - r * 4); ctx.lineTo(q[0], q[1] + r * 4); ctx.stroke(); }
+    if (name && mag < (S.view.fov < 50 ? 4 : 1.8)) names.push([name, q, p[2]]);
   }
-  ctx.globalAlpha = 1; ctx.font = "26px system-ui";
+
+  /* Ground: everything below the horizon is veiled, with a glow along the rim. */
+  const rim = [];
+  for (let d = -165; d <= 165; d += 3) { const q = C.project(vecAltAz(S.view.az + d, 0)); if (q) rim.push(q); }
+  ctx.globalAlpha = 1;
+  if (rim.length > 2) {
+    const land = ctx.createLinearGradient(0, hy, 0, hy + 420);
+    land.addColorStop(0, col.ground[0]); land.addColorStop(1, col.ground[1]);
+    ctx.fillStyle = land; ctx.beginPath(); ctx.moveTo(rim[0][0], rim[0][1]); rim.forEach(q => ctx.lineTo(...q));
+    ctx.lineTo(rim[rim.length - 1][0], 3000); ctx.lineTo(rim[0][0], 3000); ctx.fill();
+    for (const [width, alpha] of [[38, .05], [18, .09], [8, .16], [2, .9]]) {
+      ctx.strokeStyle = `rgba(${col.rim},${alpha})`; ctx.lineWidth = width; ctx.beginPath(); rim.forEach((q, i) => i ? ctx.lineTo(...q) : ctx.moveTo(...q)); ctx.stroke();
+    }
+  }
+  ctx.textBaseline = "alphabetic"; ctx.font = "700 30px system-ui";
+  ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((mark, i) => { const q = C.project(vecAltAz(i * 45, 0)); if (q) { ctx.fillStyle = col.hor; ctx.fillText(mark, q[0] - 12, q[1] + 40); } });
+
+  const used = [];
+  const label = (text, x, y, color, alpha = 1) => {     // skip labels that would overlap
+    const w = ctx.measureText(text).width, box = [x, y - 24, x + w, y + 6];
+    if (used.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) return;
+    used.push(box); ctx.globalAlpha = alpha; ctx.shadowColor = n ? "#000" : "#02040c"; ctx.shadowBlur = 8; ctx.fillStyle = color; ctx.fillText(text, x, y); ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  };
+  ctx.font = "600 26px system-ui";
   for (const o of OBJECTS) {
     if (o.kind === "star" || (S.noSD && o.kind !== "planet")) continue;
     if (o.kind === "deep" && !(S.view.fov < 40 && o.mag < 10)) continue;
     if (o.kind === "messier" && !(o.mag < 6.5 || S.view.fov < 60)) continue;
     const p = vecOf(o), q = C.project(p); if (!q) continue;
-    ctx.globalAlpha = p[2] < 0 ? .3 : 1; ctx.strokeStyle = ctx.fillStyle = o.kind === "sat" || o.kind === "planet" ? (n ? "#ff5a4d" : "#ffc65c") : col.deep;
-    ctx.beginPath(); o.kind === "sat" ? ctx.rect(q[0] - 9, q[1] - 9, 18, 18) : ctx.arc(q[0], q[1], 11, 0, 7); ctx.stroke();
-    label(o.name, q[0] + 18, q[1] + 8);
+    const dim = p[2] < 0 ? .35 : 1, moving = o.kind === "sat" || o.kind === "planet", color = moving ? col.sat : col.deep;
+    if (!n) halo(color, q[0], q[1], o.name === "Moon" ? 60 : moving ? 30 : 34, .45 * dim);
+    ctx.globalAlpha = dim; ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = 2.5; ctx.beginPath();
+    if (o.kind === "sat") { ctx.moveTo(q[0], q[1] - 12); ctx.lineTo(q[0] + 12, q[1]); ctx.lineTo(q[0], q[1] + 12); ctx.lineTo(q[0] - 12, q[1]); ctx.closePath(); ctx.fill(); }
+    else if (o.kind === "planet") { ctx.arc(q[0], q[1], o.name === "Moon" ? 14 : 8, 0, 7); ctx.fill(); }
+    else { ctx.ellipse(q[0], q[1], 14, 9, -.5, 0, 7); ctx.stroke(); }
+    label(o.name, q[0] + 22, q[1] + 8, color, dim);
   }
-  ctx.globalAlpha = 1; ctx.fillStyle = col.text;
-  for (const [name, q] of names) label(name, q[0] + 14, q[1] - 8);
-  if (S.sel) { const q = C.project(vecOf(S.sel)); if (q) { ctx.strokeStyle = col.sel; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(q[0], q[1], 32, 0, 7); ctx.stroke(); } }
-  if (S.follow) { ctx.strokeStyle = col.text; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(640, 360, 44, 0, 7); for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(640 + x * 30, 360 + y * 30); ctx.lineTo(640 + x * 62, 360 + y * 62); } ctx.stroke(); }
+  for (const [name, q, height] of names) label(name, q[0] + 14, q[1] - 10, col.text, height < 0 ? .4 : 1);
+  ctx.globalAlpha = 1;
+  if (S.sel) { const q = C.project(vecOf(S.sel)); if (q) {
+    halo(col.sel, q[0], q[1], 70, .4); ctx.globalAlpha = 1; ctx.strokeStyle = col.sel; ctx.lineWidth = 3;
+    for (let k = 0; k < 4; k++) { ctx.beginPath(); ctx.arc(q[0], q[1], 34, k * Math.PI / 2 + .35, k * Math.PI / 2 + 1.22); ctx.stroke(); }
+  } }
+  if (S.follow) {
+    ctx.strokeStyle = col.text; ctx.globalAlpha = .28; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(640, 360, 46, 0, 7); ctx.stroke();
+    ctx.globalAlpha = .9; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(640, 360, 46, 0, 7);
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(640 + x * 34, 360 + y * 34); ctx.lineTo(640 + x * 62, 360 + y * 62); }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
   if (S.guide) guideArrow(C);
 }
 function guidance() {
@@ -128,31 +197,53 @@ const icon = d => `<svg width="34" height="30" viewBox="0 0 32 28" fill="none" s
 const ageText = () => { const m = Math.floor((S.clock - S.aligned) / 60000); return m < 1 ? "Aligned just now" : `Aligned ${m} min ago`; };
 const batteryLevel = () => S.lowBatt ? 14 : 86;
 function statusBar() {
-  const gps = S.noFix ? `<span class="warn">No GPS fix</span>` : "GPS 14 sats";
-  const wifi = S.screen === "web" || S.screen === "phone" ? "Setup network" : S.offline ? `<span class="dim">Offline</span>` : esc(S.joined || "Offline");
-  const align = S.aligned === null ? `<span class="warn">Not aligned</span>` : `<span id="age">${ageText()}</span>`;
-  const batt = S.noBatt ? "USB power" : `<span class="${S.lowBatt ? "bad" : ""}">${batteryLevel()}%${S.lowBatt ? " low" : " ⚡"}</span>`;
-  const b = (to, html, name) => `<button data-act="go:${to}" aria-label="${name}">${html}</button>`;
-  return `<nav class="bar" aria-label="Status">
-  ${b("gps", icon('<circle cx="16" cy="14" r="8"/><path d="M16 1v7M16 20v7M3 14h7M22 14h7"/>') + gps, `GPS, ${S.noFix ? "no fix" : "fix"}`)}
-  ${b("wifi", icon('<path d="M3 10q13-11 26 0M8 16q8-7 16 0"/><circle cx="16" cy="22" r="2.5"/>' + (S.offline ? '<path d="M4 2l24 24"/>' : "")) + wifi, "Wi-Fi networks")}
-  ${b("status", icon('<path d="M8 3h11l6 6v16H8z"/>' + (S.noSD ? '<path d="M11 13l10 9M21 13l-10 9"/>' : "")) + (S.noSD ? '<span class="bad">No card</span>' : "SD"), "SD card status")}
-  <span class="sp"></span>
-  ${b("align", align, "Alignment")}
+  const setup = S.screen === "web" || S.screen === "phone", level = batteryLevel();
+  const b = (to, html, name, cls = "") => `<button class="${cls}" data-act="go:${to}" aria-label="${esc(name)}">${html}</button>`;
+  const slash = '<path d="M5 3l22 22"/>';
+  const gps = icon('<circle cx="16" cy="14" r="8"/><path d="M16 1v7M16 20v7M3 14h7M22 14h7"/>' + (S.noFix ? slash : "")) + (S.noFix ? "" : "<span>14</span>");
+  const wifi = setup ? icon(GLYPH.phone) : icon('<path d="M3 10q13-11 26 0M8 16q8-7 16 0"/><circle cx="16" cy="22" r="2.5"/>' + (S.offline ? slash : ""));
+  const card = icon('<path d="M8 3h11l6 6v16H8z"/>' + (S.noSD ? '<path d="M11 13l10 9M21 13l-10 9"/>' : ""));
+  const power = S.noBatt ? icon(GLYPH.plug)
+    : icon(`<rect x="1" y="7" width="26" height="14" rx="3"/><path d="M29 11v6"/><rect x="4" y="10" width="${(20 * level / 100).toFixed(0)}" height="8" fill="currentColor" stroke="none"/>`) + `<span>${level}%${S.lowBatt ? " !" : " ⚡"}</span>`;
+  return `<nav class="bar" aria-label="Status"><div class="pill">
+  ${b("gps", gps, S.noFix ? "GPS, no fix" : "GPS, 14 satellites", S.noFix ? "warn" : "")}
+  ${b("wifi", wifi, setup ? "Setup network on" : S.offline ? "Wi-Fi, offline" : "Wi-Fi, " + S.joined, S.offline && !setup ? "dim" : "")}
+  ${b("status", card, S.noSD ? "No SD card" : "SD card", S.noSD ? "bad" : "")}
+  </div><span class="sp"></span><div class="pill">
+  ${b("align", icon(GLYPH.align) + (S.aligned === null ? "<span>!</span>" : "<span>✓</span>"), S.aligned === null ? "Not aligned" : ageText(), S.aligned === null ? "warn" : "good")}
   ${b("status", `<span id="clock">${timeText()}</span>`, "Time")}
-  ${b("status", icon('<rect x="1" y="7" width="26" height="14" rx="3"/><path d="M29 11v6"/>') + batt, "Power")}</nav>`;
+  ${b("status", power, S.noBatt ? "USB power" : `Battery ${level}%${S.lowBatt ? ", low" : ""}`, S.lowBatt && !S.noBatt ? "bad" : "")}</div></nav>`;
 }
-const dock = () => `<div class="dock">${btn("Search", "go:search")}${btn(S.follow ? "Following" : "Follow", "follow", S.follow ? "pri" : "", `aria-pressed="${S.follow}"`)}${btn("Align", "go:align")}${btn("Night", "night", S.night ? "pri" : "", `aria-pressed="${S.night}"`)}${btn("Settings", "go:settings")}</div>`;
-const page = (title, body, right = "", after = "") => `<section class="page" aria-label="${title}"><div class="head">${btn("‹ Back", "back")}<h2>${title}</h2><span class="sp"></span>${right}</div><div class="body">${body}</div>${after}</section>`;
+const GLYPH = {
+  search: '<circle cx="14" cy="13" r="8"/><path d="M20 19l8 7"/>',
+  follow: '<rect x="10" y="6" width="12" height="16" rx="2"/><path d="M5 8q-4 6 0 12M27 8q4 6 0 12"/>',
+  align: '<circle cx="16" cy="14" r="11"/><path d="M16 6l4 10-4-3-4 3z" fill="currentColor"/>',
+  night: '<path d="M21 3a12 12 0 1 0 7 17 10 10 0 0 1-7-17z"/>',
+  settings: '<path d="M4 8h14M24 8h4M4 20h4M14 20h14"/><circle cx="21" cy="8" r="3"/><circle cx="11" cy="20" r="3"/>'
+};
+Object.assign(GLYPH, {
+  satellite: '<path d="M13 11l6 6M9 7l6 6-4 4-6-6zM21 15l6 6-4 4-6-6z"/><path d="M5 22a5 5 0 0 0 5 5"/>',
+  go: '<path d="M27 3L4 12l10 3 3 10z" fill="currentColor"/>',
+  info: '<circle cx="16" cy="14" r="12"/><path d="M16 13v8M16 7v1.5"/>',
+  stop: '<rect x="8" y="6" width="16" height="16" rx="3" fill="currentColor"/>',
+  phone: '<rect x="9" y="1" width="14" height="26" rx="3"/><path d="M14 22h4"/>',
+  plug: '<path d="M12 2v7M20 2v7M8 9h16v4a8 8 0 0 1-16 0zM16 21v6"/>',
+  keyboard: '<rect x="2" y="5" width="28" height="18" rx="3"/><path d="M7 11h1M12 11h1M17 11h1M22 11h1M9 18h14"/>',
+  refresh: '<path d="M26 10a11 11 0 1 0 1 7M27 3v8h-8"/>'
+});
+/* A control that shows only a symbol; its words stay as the accessible name. */
+const sym = (glyph, name, act, cls = "", extra = "") => btn(icon(GLYPH[glyph]), act, "sym " + cls, `aria-label="${esc(name)}" ${extra}`);
+const dock = () => `<div class="dock">${sym("search", "Search", "go:search")}${sym("follow", S.follow ? "Following" : "Follow", "follow", S.follow ? "pri" : "", `aria-pressed="${S.follow}"`)}${sym("align", S.aligned === null ? "Align, directions not set" : "Align", "go:align", S.aligned === null && !S.noSD ? "alert" : "")}${sym("night", "Night mode", "night", S.night ? "pri" : "", `aria-pressed="${S.night}"`)}${sym("settings", "Settings", "go:settings")}</div>`;
+const page = (title, body, right = "", after = "") => `<section class="page" aria-label="${title}"><div class="head">${btn("‹", "back", "sym", 'aria-label="Back"')}<h2>${title}</h2><span class="sp"></span>${right}</div><div class="body">${body}</div>${after}</section>`;
 function keyboard(done) {
   const rows = S.sym ? ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|"] : ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm,.-"];
   const key = c => { const k = S.shift ? c.toUpperCase() : c; return btn(esc(k), "key:" + k); };
   return `<div class="kb">${rows.map(r => `<div>${[...r].map(key).join("")}</div>`).join("")}<div>
-  ${btn(S.shift ? "⇧ on" : "⇧ Shift", "shift", "wide")}${btn(S.sym ? "abc" : "#+=", "sym", "wide")}${btn("Space", "key: ", "wide")}${btn("⌫ Delete", "del", "wide")}${done}</div></div>`;
+  ${btn("⇧", "shift", "wide" + (S.shift ? " pri" : ""), `aria-label="Shift" aria-pressed="${S.shift}"`)}${btn(S.sym ? "abc" : "#+=", "sym", "wide")}${btn("␣", "key: ", "wide", 'aria-label="Space"')}${btn("⌫", "del", "wide", 'aria-label="Delete"')}${done}</div></div>`;
 }
 /* Keyboard screens take the whole panel: with the status bar the keys do not fit in 720 px. */
 const typingPage = (title, value, placeholder, middle, done, right = "", leave = "back") =>
-  `<section class="page full" aria-label="${title}"><div class="head">${btn("‹ Back", leave)}${field(value, placeholder)}${right}</div><div class="mid">${middle}</div>${keyboard(done)}</section>`;
+  `<section class="page full" aria-label="${title}"><div class="head">${btn("‹", leave, "sym", 'aria-label="Back"')}${field(value, placeholder)}${right}</div><div class="mid">${middle}</div>${keyboard(done)}</section>`;
 const field = (value, placeholder) => `<div class="field" aria-live="off">${value ? esc(value) : `<span class="dim">${placeholder}</span>`}<span aria-hidden="true">|</span></div>`;
 const row = (act, left, right = "", extra = "") => `<button class="row" data-act="${esc(act)}" ${extra}><span>${left}</span><span class="sp"></span><span>${right}</span></button>`;
 const toggle = (label, key) => row("toggle:" + key, label, `<span class="sw"></span>`, `role="switch" aria-checked="${!!S[key]}"`);
@@ -172,36 +263,40 @@ function results() {
 const SCREENS = {
   sky() {
     const chips = [];
-    if (S.noSD) chips.push(btn("No SD card: bright stars only", "go:status", "float danger", 'style="left:16px;top:104px"'));
-    else if (S.aligned === null) chips.push(btn("Directions not set. Align now", "go:align", "float", 'style="left:16px;top:104px"'));
-    return statusBar() + chips.join("") + btn("Track ISS (example)", "guide:ISS", "float", 'style="right:16px;top:104px"') +
-      `<div class="card float" id="readout" style="left:16px;bottom:128px;padding:10px 18px;pointer-events:none"></div>` +
-      btn("+", "zoom:-1", "float", 'style="right:16px;bottom:232px" aria-label="Zoom in"') + btn("−", "zoom:1", "float", 'style="right:16px;bottom:128px" aria-label="Zoom out"') + dock();
+    if (S.noSD) chips.push(btn("No SD card: bright stars only", "go:status", "float danger", 'style="left:16px;top:112px"'));
+    return statusBar() + chips.join("") + sym("satellite", "Track the ISS (example)", "guide:ISS", "float", 'style="right:20px;top:112px"') +
+      `<div class="card float" id="readout" style="left:20px;bottom:158px;padding:10px 22px;pointer-events:none"></div>` +
+      btn("+", "zoom:-1", "float", 'style="right:20px;bottom:262px" aria-label="Zoom in"') + btn("−", "zoom:1", "float", 'style="right:20px;bottom:158px" aria-label="Zoom out"') + dock();
   },
   info() {
-    const o = S.sel, a = altAz(vecOf(o)), rs = riseSet(o);
-    return statusBar() + `<section class="sheet" aria-label="Object details"><div style="display:flex;gap:12px"><div><h2>${esc(o.name)}</h2><div class="dim">${esc(o.sub)}</div></div><span class="sp"></span>${btn("✕", "close", "", 'aria-label="Close details"')}</div>
-    <dl class="kv" id="facts"><dt>Altitude</dt><dd>${a.alt.toFixed(1)}°${a.alt < 0 ? " (below)" : ""}</dd><dt>Azimuth</dt><dd>${a.az.toFixed(1)}°</dd>${o.kind === "sat" ? "" : `<dt>Magnitude</dt><dd>${o.mag > 90 ? "not listed" : o.mag.toFixed(1)}</dd><dt>RA</dt><dd>${hms(o.ra)}</dd><dt>Dec</dt><dd>${dms(o.dec)}</dd>`}<dt>${rs[0]}</dt><dd>${rs[1]}</dd></dl>
-    <span class="sp"></span>${btn("Guide me there", "guide:" + o.name, "pri")}${o.kind === "sat" ? "" : btn("Align on this", "alignon:" + o.name)}</section>`;
+    const o = S.sel, a = altAz(vecOf(o)), rs = riseSet(o), up = a.alt > 0;
+    const kind = { star: "Star", messier: "Deep sky", deep: "Deep sky", planet: "Solar system", sat: "Satellite" }[o.kind];
+    const x = 160 - 130 * Math.cos(Math.max(0, a.alt) * D), y = 150 - 130 * Math.sin(Math.max(0, a.alt) * D);
+    const stat = (name, value) => `<div class="stat"><span class="dim">${name}</span><b>${value}</b></div>`;
+    return statusBar() + `<section class="sheet" aria-label="Object details"><div style="display:flex;gap:12px;align-items:flex-start"><div><span class="tag">${kind}</span><h2>${esc(o.name)}</h2><div class="dim">${o.sub === "Star" ? (up ? "Above the horizon" : "Below the horizon") : esc(o.sub)}</div></div><span class="sp"></span>${btn("✕", "close", "", 'aria-label="Close details"')}</div>
+    <div class="dial"><svg viewBox="0 0 320 170" width="100%" height="112" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="M30 150A130 130 0 0 1 160 20" fill="none" stroke="var(--line)" stroke-width="10" stroke-linecap="round"/>${up ? `<path d="M30 150A130 130 0 0 1 ${x.toFixed(0)} ${y.toFixed(0)}" fill="none" stroke="var(--acc)" stroke-width="10" stroke-linecap="round"/><circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="14" fill="var(--ink)"/>` : ""}<path d="M14 150h170" stroke="var(--dim)" stroke-width="3"/></svg>
+    <div class="reading"><b>${a.alt.toFixed(0)}°</b><span class="dim">altitude · azimuth ${a.az.toFixed(0)}°</span></div></div>
+    <div class="stats">${o.kind === "sat" ? stat(rs[0], rs[1]) : stat("Magnitude", o.mag > 90 ? "—" : o.mag.toFixed(1)) + stat(rs[0], rs[1]) + stat("RA", hms(o.ra)) + stat("Dec", dms(o.dec))}</div>
+    <span class="sp"></span><div class="acts">${sym("go", "Guide me there", "guide:" + o.name, "pri")}${o.kind === "sat" ? "" : sym("align", "Align on this", "alignon:" + o.name)}</div></section>`;
   },
   guide() {
     const g = guidance(), there = g.sep < 4;
-    return statusBar() + `<div class="card float" style="left:16px;top:104px;width:520px" id="guidecard"><h2>${esc(S.guide.name)}</h2>
+    return statusBar() + `<div class="card float" style="left:16px;top:112px;width:520px" id="guidecard"><h2>${esc(S.guide.name)}</h2>
     ${g.below ? `<p class="warn">Below the horizon now. ${riseSet(S.guide).join(" ")}.</p>` : there ? `<p class="good" style="font-size:44px">✓ On target</p>` :
       `<p style="font-size:40px">${Math.abs(g.da) > 2 ? `Turn ${g.da > 0 ? "right" : "left"} ${Math.abs(g.da).toFixed(0)}°` : "Direction good"}<br>${Math.abs(g.dl) > 2 ? `Tilt ${g.dl > 0 ? "up" : "down"} ${Math.abs(g.dl).toFixed(0)}°` : "Height good"}</p>`}
     ${S.aligned === null ? '<p class="warn">Not aligned: left and right may be wrong.</p>' : ""}</div>
-    <div class="dock">${btn("Stop guiding", "stopguide", "danger")}${btn("Object details", "details")}${btn("Align", "go:align")}</div>`;
+    <div class="dock">${sym("stop", "Stop guiding", "stopguide", "danger")}${sym("info", "Object details", "details")}${sym("align", "Align", "go:align")}</div>`;
   },
   search() {
     const cats = [["bright", "Bright now"], ["planet", "Planets"], ["messier", "Messier"], ["sat", "Satellites"]];
     const list = results(), none = `No match for “${esc(S.input)}”. Try Vega or M31.`;
     if (S.typing) return typingPage("Search by name", S.input, "Name or number",
       list.length ? list.slice(0, 3).map(o => btn(`${esc(o.name)} ${altAz(vecOf(o)).alt > 0 ? "" : "· below"}`, "pick:" + o.name)).join("") : `<p role="status">${none}</p>`,
-      btn("All results", "typing", "wide pri"), btn("Clear", "clear"), "typing");
+      btn("✓", "typing", "wide pri", 'aria-label="All results"'), btn("✕", "clear", "", 'aria-label="Clear"'), "typing");
     return statusBar() + page("Find an object",
       `<div class="chips">${cats.map(([k, t]) => btn(t, "cat:" + k, !S.input && S.cat === k ? "pri" : "", `aria-pressed="${!S.input && S.cat === k}"`)).join("")}</div>
       ${list.length ? list.map(o => row("pick:" + o.name, `<b>${esc(o.name)}</b> <span class="dim">${o.sub === o.name ? "" : esc(o.sub)}</span>`, upText(o))).join("") : `<p style="padding:24px">${S.input ? none : "Nothing in this group is above the horizon now."}</p>`}`,
-      `${S.input ? btn(esc(S.input) + " ✕", "clear") : ""}${btn("Type a name", "typing", "pri")}`);
+      `${S.input ? btn(esc(S.input) + " ✕", "clear") : ""}${sym("keyboard", "Type a name", "typing", "pri")}`);
   },
   align() {
     const o = byName(S.alignTarget), a = altAz(vecOf(o)), dirs = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
@@ -234,13 +329,13 @@ const SCREENS = {
   wifi() {
     return statusBar() + page("Saved networks", S.nets.length ? S.nets.map(n => `<div class="row"><span><b>${esc(n.ssid)}</b> <span class="dim">${n.builtIn ? "built in" : ""}</span></span><span class="sp"></span>
     ${n.ssid === S.joined && !S.offline ? '<span class="good">✓ Connected</span>' : btn("Join", "join:" + n.ssid)}${btn("Forget", "forget:" + n.ssid, "danger", `aria-label="Forget ${esc(n.ssid)}"`)}</div>`).join("")
-      : `<p style="padding:24px">No saved networks. Scan to add one. The sky map works without Wi-Fi; only updates need it.</p>`, btn("Scan", "scan", "pri"));
+      : `<p style="padding:24px">No saved networks. Scan to add one. The sky map works without Wi-Fi; only updates need it.</p>`, sym("search", "Scan for networks", "scan", "pri"));
   },
   scan() {
     const found = S.offline ? [] : [["CoffeeShop", "Password", "Strong"], ["Neighbour-2G", "Password", "Fair"], ["Library Guest", "Open", "Weak"]];
     return statusBar() + page("Networks nearby", S.scanning ? `<p style="padding:24px" role="status">Scanning… this takes about 4 seconds.</p>` :
       (found.length ? found.map(([n, s, q]) => row(s === "Open" ? "openjoin:" + n : "net:" + n, `<b>${n}</b>`, `<span class="dim">${s} · ${q}</span>`)).join("") : `<p style="padding:24px">No networks found. Move closer to the router, then scan again.</p>`) +
-      row("net:", "Other network…", "›") + `<p class="dim" style="padding:12px">Only 2.4 GHz networks can be seen.</p>`, btn("Scan again", "scan", "", S.scanning ? "disabled" : ""));
+      row("net:", "Other network…", "›") + `<p class="dim" style="padding:12px">Only 2.4 GHz networks can be seen.</p>`, sym("refresh", "Scan again", "scan", "", S.scanning ? "disabled" : ""));
   },
   password() {
     const naming = !S.pick;
@@ -300,7 +395,7 @@ function render() {
   if (moved) say(ui.querySelector("section")?.getAttribute("aria-label") || "Sky map");
   readout(); draw();
 }
-function readout() { const r = $("#readout"); if (r) r.textContent = `Az ${S.view.az.toFixed(0)}° · Alt ${S.view.alt.toFixed(0)}° · Field ${S.view.fov.toFixed(0)}°${S.follow ? "" : " · panned"}`; }
+function readout() { const r = $("#readout"); if (r) r.textContent = `${["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(S.view.az / 45) % 8]} ${S.view.az.toFixed(0)}° · ↑ ${S.view.alt.toFixed(0)}°`; }
 function go(screen) {
   if (screen === S.screen) return;
   if (screen === "sky") S.stack = []; else S.stack.push(S.screen);
@@ -439,7 +534,7 @@ addEventListener("resize", fit);
 setInterval(() => {                                     // one tick a second, without rebuilding forms or focus
   S.clock += 1000; draw();
   const c = $("#clock"); if (c) c.textContent = timeText();
-  const age = $("#age"); if (age) age.textContent = ageText();
+  if (S.aligned !== null) ui.querySelector('.pill [data-act="go:align"]')?.setAttribute("aria-label", ageText());
   if (S.screen === "guide") { const t = document.createElement("template"); t.innerHTML = SCREENS.guide(); $("#guidecard").innerHTML = t.content.querySelector("#guidecard").innerHTML;
     const there = guidance().sep < 4; if (there && !S.there) say("On target"); S.there = there; }
 }, 1000);
