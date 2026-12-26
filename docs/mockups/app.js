@@ -10,7 +10,7 @@ const S = {
   point: { az: 135, alt: 35 },   // where the back of the tablet points
   view: { az: 135, alt: 35, fov: 80 }, follow: true,
   sel: null, guide: null, aligned: null, alignTarget: "Sirius",
-  night: false, lines: true, mag: 6, bright: 100,
+  night: false, lines: true, grid: true, mag: 6, bright: 100,
   noSD: false, noFix: false, offline: false, lowBatt: false, noBatt: false, satDown: false,
   nets: [{ ssid: "HomeNet", builtIn: true }, { ssid: "Cabin" }, { ssid: "Phone hotspot" }],
   joined: "HomeNet", scanning: false, pick: null,
@@ -105,6 +105,15 @@ function draw() {
   ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
 
   const path = pts => { ctx.beginPath(); let pen = false; for (const p of pts) { const q = C.project(p); if (!q) { pen = false; continue; } pen ? ctx.lineTo(...q) : ctx.moveTo(...q); pen = true; } ctx.stroke(); };
+  if (S.grid) {                                       // altitude rings and azimuth spokes
+    ctx.strokeStyle = col.hor; ctx.globalAlpha = .22; ctx.lineWidth = 1.5;
+    for (const alt of [30, 60]) path(Array.from({ length: 73 }, (_, i) => vecAltAz(i * 5, alt)));
+    for (let az = 0; az < 360; az += 45) path(Array.from({ length: 17 }, (_, i) => vecAltAz(az, i * 5)));
+    ctx.globalAlpha = .7; ctx.fillStyle = col.hor; ctx.font = "24px system-ui";
+    for (const alt of [30, 60]) for (const az of [0, 90, 180, 270]) { const q = C.project(vecAltAz(az, alt)); if (q) ctx.fillText(alt + "°", q[0] + 6, q[1] - 6); }
+    const top = C.project(vecAltAz(0, 90)); if (top) ctx.fillText("+", top[0] - 7, top[1] + 8);
+    ctx.globalAlpha = 1;
+  }
   if (S.lines) {
     const figures = LINES.map(l => l.map(([ra, dec]) => enu(ra, dec, t)));
     ctx.strokeStyle = col.line;
@@ -324,7 +333,7 @@ const SCREENS = {
   settings() {
     return statusBar() + page("Settings", `<div class="cols" style="grid-template-columns:1fr 1fr"><div>
     ${row("go:wifi", "Wi-Fi networks", "›")}${row("go:update", "Object database", "›")}${row("go:web", "Set up from a phone", "›")}${row("go:gps", "GPS and motion", "›")}${row("go:status", "Status and problems", "›")}</div>
-    <div>${toggle("Constellation lines", "lines")}${toggle("Night (red) mode", "night")}${row("cycle:mag", "Faintest star", `mag ${S.mag}`)}${row("cycle:bright", "Brightness", `${S.bright}%`)}</div></div>`);
+    <div>${toggle("Constellation lines", "lines")}${toggle("Altitude and azimuth grid", "grid")}${toggle("Night (red) mode", "night")}${row("cycle:mag", "Faintest star", `mag ${S.mag}`)}${row("cycle:bright", "Brightness", `${S.bright}%`)}</div></div>`);
   },
   wifi() {
     return statusBar() + page("Saved networks", S.nets.length ? S.nets.map(n => `<div class="row"><span><b>${esc(n.ssid)}</b> <span class="dim">${n.builtIn ? "built in" : ""}</span></span><span class="sp"></span>
