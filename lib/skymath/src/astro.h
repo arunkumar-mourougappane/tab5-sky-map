@@ -9,6 +9,15 @@ inline float wrap360(float d) {
     return d < 0 ? d + 360.0f : d;
 }
 
+// Unix seconds for a UT calendar time. Unlike mktime, the time zone setting cannot change it.
+inline long long utcSeconds(int year, int month, int day, int hour, int minute, int second) {
+    year -= month <= 2;
+    int era = year / 400, yoe = year - era * 400;
+    int doy = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1;
+    long long days = era * 146097LL + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    return days * 86400 + hour * 3600 + minute * 60 + second;
+}
+
 enum class Track { RisesAndSets, AlwaysUp, NeverUp };
 
 // Seconds until a fixed object next rises or sets. `up` tells which of the two is meant.

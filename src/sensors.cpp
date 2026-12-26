@@ -70,10 +70,8 @@ void readGps() {
     state.fix = gps.location.isValid() && gps.location.age() < 5000;
     if (gps.satellites.isValid()) state.satellites = gps.satellites.value();
     if (gps.time.isUpdated() && gps.date.isValid() && gps.date.year() >= 2026) {
-        struct tm t = {};
-        t.tm_year = gps.date.year() - 1900, t.tm_mon = gps.date.month() - 1, t.tm_mday = gps.date.day();
-        t.tm_hour = gps.time.hour(), t.tm_min = gps.time.minute(), t.tm_sec = gps.time.second();
-        state.unixAt = mktime(&t);  // TZ is unset, so this is UT
+        state.unixAt = sky::utcSeconds(gps.date.year(), gps.date.month(), gps.date.day(), gps.time.hour(),
+                                       gps.time.minute(), gps.time.second());
         state.timeAt = millis();
     }
 }

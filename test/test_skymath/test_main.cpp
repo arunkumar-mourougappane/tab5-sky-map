@@ -73,6 +73,12 @@ static void test_guidance_angles() {
     TEST_ASSERT_FLOAT_WITHIN(0.01f, 20, turnNeeded(350, 10));
 }
 
+static void test_utc_seconds() {
+    TEST_ASSERT_TRUE(utcSeconds(1970, 1, 1, 0, 0, 0) == 0);
+    TEST_ASSERT_TRUE(utcSeconds(2000, 1, 1, 12, 0, 0) == 946728000);
+    TEST_ASSERT_TRUE(utcSeconds(2028, 2, 29, 23, 59, 59) == 1835481599);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -82,5 +88,6 @@ int main() {
     RUN_TEST(test_sidereal_time_at_j2000);
     RUN_TEST(test_rise_and_set);
     RUN_TEST(test_guidance_angles);
+    RUN_TEST(test_utc_seconds);
     return UNITY_END();
 }

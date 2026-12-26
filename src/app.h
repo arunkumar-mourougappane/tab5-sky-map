@@ -34,12 +34,33 @@ struct Catalog {
 };
 
 struct Settings {
-    bool lines = true, grid = true, night = false;
+    bool lines = true, grid = true, night = false, deepSky = true;
     uint8_t brightness = 160;
     float magLimit = 6.0f;
+    uint8_t zone = 2;  // index into kZones
 };
 
-enum class Screen { Sky, Settings, Status, Align };
+enum class Screen { Sky, Settings, Status, Align, Zone };
+
+// Display only: all calculation is in universal time.
+struct Zone {
+    const char* name;
+    const char* rule;  // POSIX TZ
+};
+constexpr Zone kZones[] = {{"Universal (UT)", "UTC0"},
+                           {"US Eastern", "EST5EDT,M3.2.0,M11.1.0"},
+                           {"US Central", "CST6CDT,M3.2.0,M11.1.0"},
+                           {"US Mountain", "MST7MDT,M3.2.0,M11.1.0"},
+                           {"Arizona", "MST7"},
+                           {"US Pacific", "PST8PDT,M3.2.0,M11.1.0"},
+                           {"Alaska", "AKST9AKDT,M3.2.0,M11.1.0"},
+                           {"Hawaii", "HST10"},
+                           {"UK", "GMT0BST,M3.5.0/1,M10.5.0"},
+                           {"Central Europe", "CET-1CEST,M3.5.0,M10.5.0/3"},
+                           {"India", "IST-5:30"},
+                           {"Japan", "JST-9"}};
+constexpr int kZoneCount = sizeof kZones / sizeof *kZones;
+void applyZone();
 enum class Kind { None, Star, Deep };
 
 struct Selection {

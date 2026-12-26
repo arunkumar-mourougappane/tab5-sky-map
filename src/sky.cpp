@@ -190,7 +190,7 @@ void drawSky(const Camera& camera, bool cleared) {
         }
     }
     deepCount = 0;
-    for (int i = 0; i < catalog.deepCount && deepCount < kMaxDeep; i++) {
+    for (int i = 0; settings.deepSky && i < catalog.deepCount && deepCount < kMaxDeep; i++) {
         const Deep& o = catalog.deep[i];
         if (!o.messier && !(state.fov < 45 && o.mag < 10)) continue;
         int16_t x = 0, y = 0;

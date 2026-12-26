@@ -217,11 +217,14 @@ void bar(const Shown& s, bool barOnly = false) {
     icon(Icon::Align, x + 48, 44, align, p.panel);
     words(s.aligned ? "" : "!", x + 82, 24, align, &fonts::DejaVu40);
     target(x, 4, 110, 80, [] { go(Screen::Align); });
-    char t[12];
-    int minutes = (s.minute % 1440 + 1440) % 1440;
-    snprintf(t, sizeof t, "%02d:%02d", minutes / 60, minutes % 60);
-    words(t, x + 122, 20, p.ink, &fonts::DejaVu24);
-    words("UT", x + 144, 50, p.dim, &fonts::DejaVu18);
+    char t[12], zone[8];
+    time_t at = (time_t)s.minute * 60;
+    struct tm local;
+    localtime_r(&at, &local);
+    strftime(t, sizeof t, "%H:%M", &local);
+    strftime(zone, sizeof zone, "%Z", &local);
+    words(t, x + 158, 20, p.ink, &fonts::DejaVu24, textdatum_t::top_center);
+    words(zone, x + 158, 50, p.dim, &fonts::DejaVu18, textdatum_t::top_center);
     int bx = x + 228;
     uint16_t batt = s.battery < 20 ? p.bad : p.ink;
     d.drawRoundRect(bx, 32, 48, 26, 5, batt), d.fillRect(bx + 49, 39, 5, 12, batt);
@@ -328,7 +331,13 @@ void sheet() {
     auto track = sky::riseSet(ra, dec, state.lat, lstNow(), up, seconds);
     if (track == sky::Track::AlwaysUp) snprintf(s, sizeof s, "Never sets here");
     else if (track == sky::Track::NeverUp) snprintf(s, sizeof s, "Never rises here");
-    else snprintf(s, sizeof s, "%s in %d h %02d min", up ? "Sets" : "Rises", (int)(seconds / 3600), (int)(seconds / 60) % 60);
+    else {
+        time_t when = (time_t)(unixNow() + seconds);
+        struct tm local;
+        localtime_r(&when, &local);
+        snprintf(s, sizeof s, "%s %02d:%02d, in %d h %02d min", up ? "Sets" : "Rises", local.tm_hour, local.tm_min,
+                 (int)(seconds / 3600), (int)(seconds / 60) % 60);
+    }
     words(s, x + 20, y + 226, p.ink);
     int minutes = (int)lroundf(ra / 15 * 60) % 1440;
     snprintf(s, sizeof s, "RA %dh %02dm   Dec %+.1f", minutes / 60, minutes % 60, dec);
@@ -381,6 +390,24 @@ void settingsPage() {
     toggleRow(648, y + 200, "Relearn which way is up", state.learnedUp ? "Learned" : "Waiting", [] {
         state.learnedUp = false, go(Screen::Sky);
     });
+    toggleRow(16, y + 300, "Time zone", kZones[settings.zone].name, [] { go(Screen::Zone); });
+    toggleRow(648, y + 300, "Messier and deep-sky rings", settings.deepSky ? "On" : "Off",
+              [changed] { settings.deepSky = !settings.deepSky, changed(); });
+}
+
+void zonePage() {
+    pageFrame("Time zone");
+    for (int i = 0; i < kZoneCount; i++) {
+        int x = 16 + (i % 3) * 420, y = kBarH + 112 + (i / 3) * 104;
+        button(x, y, 408, 92, [i] {
+            settings.zone = i;
+            applyZone();
+            saveSettings();
+            go(Screen::Settings);
+        }, settings.zone == i);
+        words(kZones[i].name, x + 204, y + 46, settings.zone == i ? p.onAccent : p.ink, &fonts::DejaVu24,
+              textdatum_t::middle_center);
+    }
 }
 
 void statusPage() {
@@ -482,11 +509,17 @@ void redraw() {
             break;
         case Screen::Settings: settingsPage(); break;
         case Screen::Status: statusPage(); break;
+        case Screen::Zone: zonePage(); break;
         case Screen::Align: alignPage(); break;
     }
 }
 
 }  // namespace
+
+void applyZone() {
+    setenv("TZ", kZones[settings.zone].rule, 1);
+    tzset();
+}
 
 void saveSettings() {
     Preferences prefs;
@@ -494,8 +527,10 @@ void saveSettings() {
     prefs.putBool("lines", settings.lines);
     prefs.putBool("grid", settings.grid);
     prefs.putBool("night", settings.night);
+    prefs.putBool("deep", settings.deepSky);
     prefs.putUChar("bright", settings.brightness);
     prefs.putFloat("mag", settings.magLimit);
+    prefs.putUChar("zone", settings.zone);
     prefs.end();
 }
 
@@ -505,11 +540,15 @@ void uiBegin() {
         settings.lines = prefs.getBool("lines", settings.lines);
         settings.grid = prefs.getBool("grid", settings.grid);
         settings.night = prefs.getBool("night", settings.night);
+        settings.deepSky = prefs.getBool("deep", settings.deepSky);
         settings.brightness = prefs.getUChar("bright", settings.brightness);
         settings.magLimit = prefs.getFloat("mag", settings.magLimit);
+        settings.zone = prefs.getUChar("zone", settings.zone);
+        if (settings.zone >= kZoneCount) settings.zone = 0;
         prefs.end();
     }
     M5.Display.setBrightness(settings.brightness);
+    applyZone();
 }
 
 void uiFrame() {
