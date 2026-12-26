@@ -110,6 +110,8 @@ const char* objectName(const Selection& s, char* buffer, size_t size) {
         const Deep& d = catalog.deep[s.index];
         if (d.messier) snprintf(buffer, size, "M%u", d.messier);
         else snprintf(buffer, size, "%s", catalog.names + d.id);
+    } else if (s.kind == Kind::Body) {
+        snprintf(buffer, size, "%s", bodyName(s.index));
     }
     return buffer;
 }
@@ -121,6 +123,9 @@ bool objectData(const Selection& s, sky::Vec& v, float& ra, float& dec, float& m
     } else if (s.kind == Kind::Deep) {
         const Deep& o = catalog.deep[s.index];
         v = o.v, ra = o.ra, dec = o.dec, mag = o.mag;
+    } else if (s.kind == Kind::Body) {
+        v = body(s.index).direction();
+        ra = sky::wrap360(atan2f(v.y, v.x) / sky::kRad), dec = asinf(v.z) / sky::kRad, mag = body(s.index).mag;
     } else {
         return false;
     }

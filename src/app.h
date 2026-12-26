@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <M5Unified.h>
 #include <astro.h>
+#include <planets.h>
 #include <skymath.h>
 
 namespace app {
@@ -61,7 +62,7 @@ constexpr Zone kZones[] = {{"Universal (UT)", "UTC0"},
                            {"Japan", "JST-9"}};
 constexpr int kZoneCount = sizeof kZones / sizeof *kZones;
 void applyZone();
-enum class Kind { None, Star, Deep };
+enum class Kind { None, Star, Deep, Body };
 
 struct Selection {
     Kind kind = Kind::None;
@@ -98,10 +99,18 @@ bool loadCatalog();
 const char* objectName(const Selection& s, char* buffer, size_t size);
 bool objectData(const Selection& s, sky::Vec& v, float& ra, float& dec, float& mag);
 
+// bodies.cpp: Sun, Moon and planets
+void updateBodies();
+const sky::Body& body(int index);
+const char* bodyName(int index);
+sky::Matrix horizonNow();  // J2000 equatorial to east, north, up
+sky::Track riseSetOf(const Selection& s, bool& up, float& seconds);
+
 // search.cpp: best matches first. Returns how many were written.
 int searchCatalog(const char* query, Selection* out, int max);
 int brightUp(Selection* out, int max);  // stars above the horizon, brightest first
 int messierList(Selection* out, int max);
+int planetList(Selection* out, int max);
 
 // sensors.cpp
 extern SemaphoreHandle_t i2cLock;

@@ -74,6 +74,21 @@ void text(Text& old, bool visible, int16_t x, int16_t y, const char* words, uint
     old = {x, y, visible};
 }
 
+Dot bodyDots[sky::kBodies];
+
+// The Moon with its lit side turned towards the Sun. (sx, sy) points that way on screen.
+void moonDisc(int x, int y, int r, float lit, float sx, float sy) {
+    auto& d = M5.Display;
+    uint16_t bright = rgb(240, 240, 225), dark = rgb(52, 56, 70);
+    float c = 2 * lit - 1;
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++) {
+            if (dx * dx + dy * dy > r * r) continue;
+            float u = dx * sx + dy * sy, v = dy * sx - dx * sy;
+            d.drawPixel(x + dx, y + dy, u >= -c * sqrtf(max(0.0f, r * r - v * v)) ? bright : dark);
+        }
+}
+
 Vec direction(float az, float alt) {
     float a = az * sky::kRad, h = alt * sky::kRad;
     return {sinf(a) * cosf(h), cosf(a) * cosf(h), sinf(h)};
@@ -101,7 +116,7 @@ struct View {
     sky::Matrix cam, world;  // equatorial and east-north-up to camera
 };
 View viewOf(const Camera& c) {
-    sky::Matrix m = sky::horizon(state.lat, lstNow());
+    sky::Matrix m = horizonNow();
     auto back = [&](Vec w) { return m.a * w.x + m.b * w.y + m.c * w.z; };  // world row to equatorial
     return {{back(c.r), back(c.u), back(c.f)}, {c.r, c.u, c.f}};
 }
@@ -236,6 +251,38 @@ void drawSky(const Camera& camera, bool cleared) {
         old.x = x, old.y = y, old.radius = radius;
     }
 
+    // Sun, Moon and planets: discs that are always named.
+    for (int i = 0; i < sky::kBodies; i++) {
+        static const uint8_t colors[sky::kBodies][3] = {{255, 220, 60},  {240, 240, 225}, {190, 180, 170},
+                                                        {255, 250, 210}, {255, 120, 80},  {240, 205, 160},
+                                                        {225, 200, 120}, {150, 225, 230}, {120, 150, 255}};
+        Dot& old = bodyDots[i];
+        if (cleared) old = {};
+        int16_t x = 0, y = 0;
+        Vec toward = view.cam * body(i).direction();
+        bool visible = project(toward, x, y) && inside(x, y);
+        int8_t radius = !visible ? 0 : i <= sky::kMoon ? 15 : i == sky::kVenus || i == sky::kJupiter ? 9 : 7;
+        if (old.radius && (x != old.x || y != old.y || !visible)) {
+            d.fillCircle(old.x, old.y, old.radius, TFT_BLACK);
+            d.setTextColor(TFT_BLACK);
+            d.drawString(bodyName(i), old.x + 18, old.y - 26);
+        }
+        if (visible) {
+            uint16_t color = rgb(colors[i][0], colors[i][1], colors[i][2]);
+            if (i == sky::kMoon) {
+                Vec sun = view.cam * body(sky::kSun).direction();
+                Vec t = sun - toward * dot(sun, toward);  // towards the Sun, across the sky
+                float n = hypotf(t.x, t.y);
+                moonDisc(x, y, radius, body(i).lit, n > 1e-4f ? t.x / n : 1, n > 1e-4f ? -t.y / n : 0);
+            } else {
+                d.fillCircle(x, y, radius, color);
+            }
+            d.setTextColor(color);
+            d.drawString(bodyName(i), x + 18, y - 26);
+        }
+        old = {x, y, radius, visible};
+    }
+
     // Ring around the selected object, centre mark, and the arrow while guiding.
     static Dot ring;
     if (cleared) ring = {};
@@ -304,6 +351,7 @@ bool pickObject(int x, int y, Selection& out) {
         offer(Kind::Star, i, catalog.stars[i].v, catalog.stars[i].mag);
     }
     for (int i = 0; i < deepCount; i++) offer(Kind::Deep, deepShown[i], catalog.deep[deepShown[i]].v, 4);
+    for (int i = 0; i < sky::kBodies; i++) offer(Kind::Body, i, body(i).direction(), 0);
     if (!count) return false;
 
     static int lastX = -1000, lastY = -1000;

@@ -26,7 +26,7 @@ struct Target {
 constexpr int kMaxTargets = 64;  // the keyboard alone needs 40
 Target targets[kMaxTargets];
 int targetCount;
-enum class List { Bright, Messier, Results };
+enum class List { Bright, Planets, Messier, Results };
 List list = List::Bright;
 int listPage;
 char query[24];
@@ -50,7 +50,7 @@ bool dirty = true;       // chrome and sky must be repainted
 bool skyCleared = true;  // the map forgets what it had drawn
 
 struct Palette {
-    uint16_t back, panel, face, edge, ink, dim, accent, onAccent, good, warn, bad;
+    uint16_t back, panel, face, edge, ink, dim, accent, onAccent, good, warn, bad, off;
 };
 Palette p;
 
@@ -59,10 +59,11 @@ uint16_t c(uint8_t r, uint8_t g, uint8_t b) { return M5.Display.color565(r, g, b
 void loadPalette() {
     if (settings.night)
         p = {c(6, 0, 0),    c(26, 0, 0),   c(42, 2, 0),   c(110, 20, 14), c(255, 80, 66), c(225, 68, 56),
-             c(84, 8, 4),   c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(255, 80, 66)};
+             c(84, 8, 4),   c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(165, 46, 38)};
     else
         p = {c(5, 7, 13),     c(24, 33, 58),   c(42, 57, 92),   c(90, 112, 160),  c(238, 242, 251), c(174, 187, 214),
-             c(124, 188, 255), c(4, 16, 31),    c(98, 217, 154), c(255, 198, 92),  c(255, 138, 138)};
+             c(124, 188, 255), c(4, 16, 31),    c(98, 217, 154), c(255, 198, 92),  c(255, 138, 138),
+             c(120, 126, 144)};
 }
 
 void target(int x, int y, int w, int h, std::function<void()> act) {
@@ -235,7 +236,7 @@ void openNetworks() {
     go(Screen::Networks);
 }
 
-constexpr int kRightX = kW - 488;  // the clock, alignment and battery panel
+constexpr int kRightX = kW - 408;  // the clock, alignment and battery panel
 time_t clockShown;
 
 // Only the digits and zone are repainted each second, over their own background.
@@ -251,12 +252,68 @@ void drawClock() {
     d.setTextColor(p.ink, p.panel);
     d.setFont(&fonts::DejaVu40);
     d.setTextPadding(196);
-    d.drawString(t, kRightX + 210, 10);
+    d.drawString(t, kRightX + 104, 10);
     d.setTextColor(p.dim, p.panel);
     d.setFont(&fonts::DejaVu18);
-    d.drawString(zone, kRightX + 210, 56);
+    d.drawString(zone, kRightX + 104, 56);
     d.setTextPadding(0);
     d.setTextDatum(textdatum_t::top_left);
+}
+
+// Heading tape over the crosshair: which way the back of the tablet faces, or its top
+// edge when flat. Grey until aligned, since only alignment tells it where north is.
+constexpr int kTapeW = 360, kTapeH = 80, kTapeX = (kW - kTapeW) / 2;
+
+void drawCompass(bool all) {
+    static M5Canvas tape(&M5.Display);
+    static float shownAz;
+    static bool shownAligned, ready;
+    Camera cam = camera();
+    float az, alt;
+    sky::azAlt(sky::unit(cam.f + cam.u * -cam.f.z), az, alt);
+    float delta = sky::turnNeeded(shownAz, az);
+    if (!all && fabsf(delta) < 0.4f && state.aligned == shownAligned) return;  // sensor noise
+    // Glide towards the new heading; jump if it is far off.
+    shownAz = sky::wrap360(shownAz + (all || fabsf(delta) > 30 ? delta : delta * 0.4f));
+    shownAligned = state.aligned;
+    if (!ready) {
+        tape.setColorDepth(16);
+        ready = tape.createSprite(kTapeW, kTapeH) != nullptr;
+        if (!ready) return;
+    }
+
+    constexpr float kPerDegree = 2.8f;
+    constexpr int mid = kTapeW / 2;
+    static const char* points[] = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+    bool on = state.aligned;
+    tape.fillScreen(TFT_BLACK);
+    tape.fillRoundRect(0, 0, kTapeW, kTapeH, 26, p.panel);
+    tape.drawRoundRect(0, 0, kTapeW, kTapeH, 26, p.edge);
+    tape.setTextDatum(textdatum_t::middle_center);
+    for (int mark = 0; mark < 360; mark += 15) {
+        float from = sky::turnNeeded(shownAz, mark);
+        int x = mid + lroundf(from * kPerDegree);
+        if (x < 26 || x > kTapeW - 26) continue;
+        bool point = mark % 45 == 0, cardinal = mark % 90 == 0;
+        tape.drawFastVLine(x, 7, point ? 10 : 6, on ? p.edge : p.off);
+        if (!point) continue;
+        uint16_t color = !on ? p.off : !mark ? p.bad : cardinal ? p.ink : p.dim;
+        tape.setTextColor(color);
+        tape.setFont(cardinal ? &fonts::DejaVu40 : &fonts::DejaVu24);
+        tape.drawString(points[mark / 45], x, 38);
+    }
+    tape.fillTriangle(mid - 9, 1, mid + 9, 1, mid, 16, on ? p.accent : p.off);
+    tape.setFont(&fonts::DejaVu18);
+    tape.setTextColor(on ? p.ink : p.off);
+    char s[16];
+    if (on) {
+        snprintf(s, sizeof s, "%03d", (int)lroundf(shownAz) % 360);
+        tape.drawString(s, mid, 67);
+        tape.drawCircle(mid + tape.textWidth(s) / 2 + 5, 61, 3, p.ink);
+    } else {
+        tape.drawString("not aligned", mid, 67);
+    }
+    tape.pushSprite(kTapeX, 4);
 }
 
 void bar(const Shown& s, bool barOnly = false) {
@@ -264,7 +321,7 @@ void bar(const Shown& s, bool barOnly = false) {
     int keep = targetCount;
     d.fillRect(0, 0, kW, kBarH, TFT_BLACK);
     panel(8, 4, 300, 80, 26);
-    panel(kRightX, 4, 480, 80, 26);
+    panel(kRightX, 4, 400, 80, 26);
 
     uint16_t gps = s.fix ? p.ink : p.warn;  // GPS: crosshair, with the satellite count or struck out
     d.fillArc(52, 44, 16, 13, 0, 360, gps);
@@ -287,12 +344,10 @@ void bar(const Shown& s, bool barOnly = false) {
     target(212, 4, 96, 80, [] { go(Screen::Status); });
 
     int x = kRightX;
-    uint16_t align = s.aligned ? p.good : p.warn;
-    icon(Icon::Align, x + 48, 44, align, p.panel);
-    words(s.aligned ? "" : "!", x + 82, 24, align, &fonts::DejaVu40);
-    target(x, 4, 110, 80, [] { go(Screen::Align); });
+    drawCompass(true);
+    target(kTapeX, 4, kTapeW, kTapeH, [] { go(Screen::Align); });
     drawClock();
-    int bx = x + 318;
+    int bx = x + 212;
     uint16_t batt = s.battery < 20 ? p.bad : p.ink;
     d.drawRoundRect(bx, 32, 48, 26, 5, batt), d.fillRect(bx + 49, 39, 5, 12, batt);
     d.fillRect(bx + 4, 36, 40 * constrain(s.battery, 0, 100) / 100, 18, batt);
@@ -300,7 +355,7 @@ void bar(const Shown& s, bool barOnly = false) {
     snprintf(t, sizeof t, "%d%%", s.battery);
     words(t, bx + 62, 33, batt);
     if (s.charging) thick(bx + 150, 30, bx + 142, 46, p.warn), thick(bx + 142, 46, bx + 152, 44, p.warn), thick(bx + 152, 44, bx + 144, 60, p.warn);
-    target(x + 110, 4, 370, 80, [] { go(Screen::Status); });
+    target(x, 4, 400, 80, [] { go(Screen::Status); });
     if (barOnly) targetCount = keep;
 }
 
@@ -345,7 +400,7 @@ void guideWords() {
     float ra, dec, mag;
     if (!objectData(state.guide, v, ra, dec, mag)) return;
     float az, alt, viewAz, viewAlt;
-    sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
+    sky::azAlt(horizonNow() * v, az, alt);
     sky::azAlt(camera().f, viewAz, viewAlt);
     float turn = sky::turnNeeded(viewAz, az), tilt = alt - viewAlt;
     char name[32], line[96];
@@ -387,7 +442,7 @@ void sheetValues() {
     auto& d = M5.Display;
     int x = kSheetX + 8 + 20, y = kBarH + 4;
     float az, alt;
-    sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
+    sky::azAlt(horizonNow() * v, az, alt);
     uint16_t color = alt < 0 ? p.warn : p.ink;
 
     // A number, a ring for the degree sign, then a word.
@@ -409,7 +464,7 @@ void sheetValues() {
 
     bool up;
     float seconds;
-    auto track = sky::riseSet(ra, dec, state.lat, lstNow(), up, seconds);
+    auto track = riseSetOf(state.selected, up, seconds);
     if (track == sky::Track::AlwaysUp) snprintf(s, sizeof s, "Never sets here");
     else if (track == sky::Track::NeverUp) snprintf(s, sizeof s, "Never rises here");
     else {
@@ -436,14 +491,21 @@ void sheet() {
                                   "Association", "Star", "Double star", "Dark nebula", "Nova", "Object"};
     char name[32], s[64];
     objectName(state.selected, name, sizeof name);
-    const char* kind = state.selected.kind == Kind::Star
+    bool isBody = state.selected.kind == Kind::Body, isSun = isBody && state.selected.index == sky::kSun;
+    const char* kind = isBody ? (isSun ? "Star" : state.selected.index == sky::kMoon ? "Moon" : "Planet")
+                       : state.selected.kind == Kind::Star
                            ? "Star"
                            : types[min<int>(catalog.deep[state.selected.index].type, 19)];
     words(kind, x + 20, y + 14, settings.night ? p.ink : p.accent);
     words(name, x + 20, y + 46, p.ink, &fonts::DejaVu40);
     iconButton(x + w - 100, y + 10, 90, 88, Icon::Close, [] { state.selected = {}, dirty = true; });
 
-    if (mag > 90) snprintf(s, sizeof s, "Magnitude -");
+    if (isBody && state.selected.index == sky::kMoon)
+        snprintf(s, sizeof s, "%.0f%% lit, %.0f km away", body(sky::kMoon).lit * 100,
+                 body(sky::kMoon).distance() * sky::kAuKm);
+    else if (isBody && !isSun)
+        snprintf(s, sizeof s, "Magnitude %.1f, %.2f AU away", mag, body(state.selected.index).distance());
+    else if (mag > 90) snprintf(s, sizeof s, "Magnitude -");
     else snprintf(s, sizeof s, "Magnitude %.1f", mag);
     words(s, x + 20, y + 222, p.ink);
     sheetValues();
@@ -451,13 +513,18 @@ void sheet() {
     snprintf(s, sizeof s, "RA %dh %02dm   Dec %+.1f", minutes / 60, minutes % 60, dec);
     words(s, x + 20, y + 298, p.dim);
 
-    int bw = (w - 36) / 2;
+    if (isSun) {
+        words("Never look at the Sun through", x + 20, y + 336, p.warn);
+        words("binoculars or a telescope.", x + 20, y + 366, p.warn);
+    }
+    int bw = isSun ? w - 24 : (w - 36) / 2;
     iconButton(x + 12, y + h - 100, bw, 88, Icon::Guide,
                [] { state.guide = state.selected, state.selected = {}, state.follow = true, dirty = true; }, true);
-    iconButton(x + 24 + bw, y + h - 100, bw, 88, Icon::Align, [] {
-        state.alignOn = state.selected;
-        go(Screen::Align);
-    });
+    if (!isSun)
+        iconButton(x + 24 + bw, y + h - 100, bw, 88, Icon::Align, [] {
+            state.alignOn = state.selected;
+            go(Screen::Align);
+        });
 }
 
 // ---- pages
@@ -560,7 +627,7 @@ void choose(const Selection& what) {
     Vec v;
     float ra, dec, mag;
     if (!objectData(what, v, ra, dec, mag)) return;
-    if (!state.follow) sky::azAlt(sky::horizon(state.lat, lstNow()) * v, state.viewAz, state.viewAlt);
+    if (!state.follow) sky::azAlt(horizonNow() * v, state.viewAz, state.viewAlt);
     go(Screen::Sky);
     select(what);
 }
@@ -586,8 +653,8 @@ void pageArrows(int& page, int top) {
 void browsePage() {
     pageFrame("Find an object");
     iconKeyboard(kW - 112, kBarH + 10);
-    static const char* titles[] = {"Bright now", "Messier", "Results"};
-    for (int i = 0; i < (*query ? 3 : 2); i++) {
+    static const char* titles[] = {"Bright now", "Planets", "Messier", "Results"};
+    for (int i = 0; i < (*query ? 4 : 3); i++) {
         int x = 16 + i * 236;
         button(x, kBarH + 110, 224, 88, [i] { list = (List)i, listPage = 0, dirty = true; }, list == (List)i);
         words(titles[i], x + 112, kBarH + 154, list == (List)i ? p.onAccent : p.ink, &fonts::DejaVu24,
@@ -595,12 +662,13 @@ void browsePage() {
     }
     static Selection items[128];
     int count = list == List::Bright ? brightUp(items, 60)
+                : list == List::Planets ? planetList(items, 128)
                 : list == List::Messier ? messierList(items, 128)
                                         : searchCatalog(query, items, 60);
     constexpr int kRows = 4;
     int pages = max(1, (count + kRows - 1) / kRows);
     listPage = constrain(listPage, 0, pages - 1);
-    sky::Matrix m = sky::horizon(state.lat, lstNow());
+    sky::Matrix m = horizonNow();
     int y = kBarH + 208;
     if (!count) words(list == List::Results ? "No match. Try Vega or M31." : "Nothing to list.", 40, y + 30, p.ink);
     for (int i = listPage * kRows; i < min(count, (listPage + 1) * kRows); i++, y += 100) {
@@ -992,7 +1060,7 @@ void animate() {
 
 // Align: tablet flat, top edge at a known object, then confirm.
 Selection brightestUp() {
-    sky::Matrix m = sky::horizon(state.lat, lstNow());
+    sky::Matrix m = horizonNow();
     for (int i = 0; i < catalog.starCount; i++) {
         float az, alt;
         sky::azAlt(m * catalog.stars[i].v, az, alt);
@@ -1005,7 +1073,7 @@ void setHeading() {
     Vec v;
     float ra, dec, mag, az, alt, topAz, topAlt;
     if (!objectData(state.alignOn, v, ra, dec, mag)) return;
-    sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
+    sky::azAlt(horizonNow() * v, az, alt);
     sky::azAlt(attitude().toWorld(state.screenUp), topAz, topAlt);
     state.yaw = sky::wrap360(az - topAz);
     state.aligned = true;
@@ -1026,7 +1094,7 @@ void alignPage() {
         words("No star to align on. The star files are needed.", 48, y + 40, p.warn);
         return;
     }
-    sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
+    sky::azAlt(horizonNow() * v, az, alt);
     static const char* sides[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
     char name[32], s[96];
     objectName(state.alignOn, name, sizeof name);
@@ -1112,6 +1180,7 @@ void uiBegin() {
 void uiRefresh() { dirty = true; }
 
 void uiFrame() {
+    updateBodies();
     watchNetwork();
     Shown now = current();
     bool barChanged = memcmp(&now, &shown, sizeof now) != 0;
@@ -1129,6 +1198,13 @@ void uiFrame() {
         M5.Display.startWrite();
         drawClock();
         if (state.screen == Screen::Sky && state.selected.kind != Kind::None) sheetValues();
+        M5.Display.endWrite();
+    }
+    static uint32_t compassAt = 0;
+    if (!keyboardUp() && millis() - compassAt > 50) {
+        compassAt = millis();
+        M5.Display.startWrite();
+        drawCompass(false);
         M5.Display.endWrite();
     }
     animate();

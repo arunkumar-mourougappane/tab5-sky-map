@@ -43,17 +43,28 @@ int searchCatalog(const char* text, Selection* out, int max) {
         }
         offer(best, std::min(d.mag, 20.0f), {Kind::Deep, i});
     }
+    for (int i = 0; i < sky::kBodies; i++)
+        offer(sky::matchName(query, bodyName(i)), body(i).mag, {Kind::Body, i});
     int n = std::min(count, max);
     for (int i = 0; i < n; i++) out[i] = hits[i].what;
     return n;
 }
 
 int brightUp(Selection* out, int max) {
-    sky::Matrix m = sky::horizon(state.lat, lstNow());
+    sky::Matrix m = horizonNow();
     int n = 0;
+    // The Moon and the planets you can see by eye come first. The Sun is left out.
+    for (int i : {sky::kMoon, sky::kVenus, sky::kJupiter, sky::kMars, sky::kSaturn, sky::kMercury})
+        if (n < max && (m * body(i).direction()).z > 0) out[n++] = {Kind::Body, i};
     for (int i = 0; i < catalog.starCount && n < max; i++) {  // already brightest first
         if (catalog.stars[i].name && (m * catalog.stars[i].v).z > 0) out[n++] = {Kind::Star, i};
     }
+    return n;
+}
+
+int planetList(Selection* out, int max) {
+    int n = 0;
+    for (int i = 0; i < sky::kBodies && n < max; i++) out[n++] = {Kind::Body, i};
     return n;
 }
 
