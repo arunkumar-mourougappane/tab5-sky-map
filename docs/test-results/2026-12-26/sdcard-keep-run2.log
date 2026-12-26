@@ -1,0 +1,13 @@
+test/test_sdcard/test_main.cpp:233:test_mounts_and_reports:PASS
+test/test_sdcard/test_main.cpp:236:test_lists_existing_files:PASS
+test/test_sdcard/test_main.cpp:115:test_wipe:IGNORE: card kept; set SD_WIPE=1 to format it
+test/test_sdcard/test_main.cpp:238:test_directories:PASS
+test/test_sdcard/test_main.cpp:239:test_round_trip_internal_buffer:PASS
+test/test_sdcard/test_main.cpp:240:test_round_trip_psram_buffer:PASS
+test/test_sdcard/test_main.cpp:241:test_round_trip_large_file:PASS
+test/test_sdcard/test_main.cpp:242:test_catalog_loads_into_psram:PASS
+test/test_sdcard/test_main.cpp:243:test_update_swap:PASS
+test/test_sdcard/test_main.cpp:244:test_many_small_files:PASS
+test/test_sdcard/test_main.cpp:245:test_survives_remount:PASS
+test/test_sdcard/test_main.cpp:246:test_cleanup:PASS
+12 Tests 0 Failures 1 Ignored

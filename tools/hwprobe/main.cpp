@@ -3,10 +3,12 @@
 #include <HTTPClient.h>
 #include <M5Unified.h>
 #include <NetworkClientSecure.h>
+#include <Preferences.h>
 #include <SD_MMC.h>
 #include <WiFi.h>
 #include <driver/ppa.h>
 #include <esp_cache.h>
+#include <esp_rom_crc.h>
 #include <lgfx/v1/platforms/esp32p4/Panel_DSI.hpp>
 #include <math.h>
 #include <time.h>
@@ -102,6 +104,175 @@ static void sdcard() {
     }
     P("[sd] type=%d size_mb=%llu used_mb=%llu\n", SD_MMC.cardType(), SD_MMC.cardSize() >> 20,
       SD_MMC.usedBytes() >> 20);
+}
+
+// Checksums of catalog/ as built on the host (tools/build_catalog.py).
+static void catalog() {
+    struct File_ {
+        const char* name;
+        size_t size;
+        uint32_t crc;
+    };
+    static const File_ kFiles[] = {
+        {"dso.bin", 42904, 0x40E22502u},      {"lines.bin", 7460, 0x971F231Cu}, {"manifest.json", 697, 0x19EB9358u},
+        {"names.bin", 44588, 0x038A0EACu},    {"stars.bin", 142736, 0x6B30B619u}};
+    uint8_t* buf = (uint8_t*)ps_malloc(16384);
+    for (const auto& want : kFiles) {
+        String path = String("/skymap/") + want.name;
+        File f = SD_MMC.open(path);
+        uint32_t crc = 0, size = 0;
+        while (f && f.available()) {
+            int n = f.read(buf, 16384);
+            if (n <= 0) break;
+            crc = esp_rom_crc32_le(crc, buf, n);
+            size += n;
+        }
+        P("[catalog] %s present=%d bytes=%lu match=%d\n", want.name, (bool)f, (unsigned long)size,
+          size == want.size && crc == want.crc);
+    }
+    free(buf);
+}
+
+static void rtc() {
+    if (!M5.Rtc.isEnabled()) {
+        P("[rtc] not found\n");
+        return;
+    }
+    auto a = M5.Rtc.getDateTime();
+    delay(2100);
+    auto b = M5.Rtc.getDateTime();
+    int step = (b.time.seconds - a.time.seconds + 60) % 60;
+    P("[rtc] year=%d advanced_s=%d voltage_low=%d\n", b.date.year, step, (int)M5.Rtc.getVoltLow());
+}
+
+static void nvs() {
+    Preferences prefs;
+    bool ok = prefs.begin("probe", false) && prefs.putUInt("k", 0x5A5A1234u) == 4 && prefs.getUInt("k", 0) == 0x5A5A1234u;
+    prefs.clear();
+    prefs.end();
+    P("[nvs] write_read=%d\n", ok);
+}
+
+static float level(int16_t* buf, size_t n) {
+    double mean = 0, power = 0;
+    for (size_t i = 0; i < n; i++) mean += buf[i];
+    mean /= n;
+    for (size_t i = 0; i < n; i++) power += (buf[i] - mean) * (buf[i] - mean);
+    return sqrt(power / n);
+}
+
+// Strength of one frequency in the recording (Goertzel).
+static float at_hz(int16_t* buf, size_t n, float hz, float rate) {
+    float k = 2 * cosf(2 * PI * hz / rate), a = 0, b = 0;
+    for (size_t i = 0; i < n; i++) {
+        float v = buf[i] + k * a - b;
+        b = a, a = v;
+    }
+    return sqrtf(a * a + b * b - k * a * b) / n;
+}
+
+// The mic records silence, then tries to record while the speaker plays a tone.
+static void audio() {
+    constexpr size_t N = 16000;
+    constexpr uint32_t RATE = 16000;
+    int16_t* buf = (int16_t*)ps_malloc(N * sizeof(int16_t));
+    auto record = [&]() {
+        memset(buf, 0, N * sizeof(int16_t));
+        bool ok = M5.Mic.record(buf, N, RATE);
+        while (M5.Mic.isRecording()) delay(10);
+        return ok;
+    };
+    M5.Speaker.end();
+    bool began = M5.Mic.begin();
+    record();
+    bool ok = record();
+    float quiet = level(buf, N), quietTone = at_hz(buf, N, 1000, RATE);
+    P("[mic] begin=%d record=%d ambient_rms=%.1f\n", began, ok, quiet);
+    bool speaker = M5.Speaker.begin();
+    M5.Speaker.setVolume(160);
+    bool tone = M5.Speaker.tone(1000, 2500);
+    delay(300);
+    bool during = M5.Mic.isEnabled() && record();
+    P("[speaker] begin=%d tone=%d  loopback: recorded=%d rms=%.1f tone_bin=%.1f quiet_tone_bin=%.1f\n", speaker, tone,
+      during, level(buf, N), at_hz(buf, N, 1000, RATE), quietTone);
+    delay(1500);
+    M5.Speaker.end();
+    M5.Mic.end();
+    free(buf);
+}
+
+// Needs a finger: five targets, 40 s. Not touching is reported as not tested.
+static void touch() {
+    auto& d = M5.Display;
+    const int tx[5] = {100, 1180, 640, 100, 1180}, ty[5] = {100, 100, 360, 620, 620};
+    bool hit[5] = {false};
+    d.fillScreen(TFT_BLACK);
+    d.setTextSize(3);
+    d.drawString("Tap the five circles (40 s)", 380, 220);
+    for (int i = 0; i < 5; i++) d.fillCircle(tx[i], ty[i], 50, TFT_BLUE);
+    uint32_t start = millis(), taps = 0;
+    int hits = 0;
+    while (millis() - start < 40000 && hits < 5) {
+        M5.update();
+        auto t = M5.Touch.getDetail();
+        if (t.wasPressed()) {
+            taps++;
+            for (int i = 0; i < 5; i++) {
+                if (hit[i] || abs(t.x - tx[i]) > 70 || abs(t.y - ty[i]) > 70) continue;
+                hit[i] = true;
+                hits++;
+                d.fillCircle(tx[i], ty[i], 50, TFT_GREEN);
+            }
+        }
+        delay(10);
+    }
+    P("[touch] taps=%lu targets_hit=%d/5 controller=%d\n", (unsigned long)taps, hits, (int)M5.Touch.isEnabled());
+    d.fillScreen(TFT_BLACK);
+}
+
+// Red, green, blue, white bars and a 1 px frame, to be checked by eye.
+static void colourBars() {
+    auto& d = M5.Display;
+    const uint16_t c[4] = {TFT_RED, TFT_GREEN, TFT_BLUE, TFT_WHITE};
+    for (int i = 0; i < 4; i++) d.fillRect(i * d.width() / 4, 0, d.width() / 4, d.height(), c[i]);
+    d.drawRect(0, 0, d.width(), d.height(), TFT_YELLOW);
+    for (int b : {20, 128, 255}) {
+        d.setBrightness(b);
+        delay(1200);
+    }
+    d.setBrightness(128);
+    P("[display] bars_drawn=1 brightness_stepped=1 (check by eye)\n");
+    d.fillScreen(TFT_BLACK);
+}
+
+// The places the on-tablet update downloads from, with certificate checking.
+static void sources() {
+    if (WiFi.status() != WL_CONNECTED) {
+        P("[source] skipped, no Wi-Fi\n");
+        return;
+    }
+    const char* urls[][2] = {
+        {"hyg", "https://codeberg.org/astronexus/hyg/media/branch/main/data/hyg/CURRENT/hyg_v44.csv.gz"},
+        {"openngc", "https://raw.githubusercontent.com/mattiaverga/OpenNGC/master/database_files/NGC.csv"},
+        {"openngc-addendum", "https://raw.githubusercontent.com/mattiaverga/OpenNGC/master/database_files/addendum.csv"},
+        {"lines", "https://raw.githubusercontent.com/ofrohn/d3-celestial/master/data/constellations.lines.json"},
+        {"celestrak", "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=csv"}};
+    for (auto& u : urls) {
+        NetworkClientSecure client;
+        client.useBuiltinCACertBundle();
+        HTTPClient http;
+        http.setConnectTimeout(15000);
+        http.setTimeout(20000);
+        http.setUserAgent("sky-map-probe");
+        uint32_t t0 = millis();
+        int code = -1, size = 0;
+        if (http.begin(client, u[1])) {
+            code = http.sendRequest("HEAD");
+            size = http.getSize();
+            http.end();
+        }
+        P("[source] %s http=%d bytes=%d ms=%lu\n", u[0], code, size, millis() - t0);
+    }
 }
 
 // Frame budget: rotate and project a catalog of unit vectors, then draw the visible ones.
@@ -210,19 +381,7 @@ static void wifi() {
     struct tm tm;
     P("[ntp] synced=%d\n", getLocalTime(&tm, 10000));
     heap("before_tls");
-    NetworkClientSecure client;
-    client.setInsecure();  // probe only: measures size, time and memory, keeps no data
-    HTTPClient http;
-    http.setConnectTimeout(15000);
-    http.setTimeout(20000);
-    http.setUserAgent("sky-map-probe");
-    t0 = millis();
-    if (http.begin(client, "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=csv")) {
-        int code = http.GET();
-        int len = code == 200 ? http.getString().length() : 0;
-        P("[celestrak] http=%d bytes=%d ms=%lu\n", code, len, millis() - t0);
-        http.end();
-    }
+    sources();
     heap("after_tls");
 }
 
@@ -239,11 +398,17 @@ void setup() {
     power();
     gps();
     sdcard();
+    catalog();
+    rtc();
+    nvs();
+    audio();
+    colourBars();
     bench();
     flushBench();
     wifi();
     imu();
     power();
+    touch();
     P("[probe] done\n");
     M5.Display.println("Done.");
 }
