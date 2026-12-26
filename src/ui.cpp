@@ -40,6 +40,11 @@ int netPage;
 const char* fieldError;       // shown under the field until the next key
 net::Snapshot wifi;
 
+// The backlight is the largest drain: dim it when nobody is touching or moving the tablet.
+constexpr uint32_t kDimAfterMs = 3 * 60 * 1000;
+uint32_t activeAt;
+bool dimmed;
+
 // Joining sweeps until it ends; success and failure draw themselves, then leave.
 enum class Anim { None, Joining, Success, Failure };
 Anim anim;
@@ -61,7 +66,7 @@ uint16_t c(uint8_t r, uint8_t g, uint8_t b) { return M5.Display.color565(r, g, b
 void loadPalette() {
     if (settings.night)
         p = {c(6, 0, 0),    c(26, 0, 0),   c(42, 2, 0),   c(110, 20, 14), c(255, 80, 66), c(225, 68, 56),
-             c(84, 8, 4),   c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(165, 46, 38)};
+             c(84, 8, 4),   c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(190, 54, 44)};
     else
         p = {c(5, 7, 13),     c(24, 33, 58),   c(42, 57, 92),   c(90, 112, 160),  c(238, 242, 251), c(174, 187, 214),
              c(124, 188, 255), c(4, 16, 31),    c(98, 217, 154), c(255, 198, 92),  c(255, 138, 138),
@@ -302,18 +307,18 @@ void drawCompass(bool all) {
         uint16_t color = !on ? p.off : !mark ? p.bad : cardinal ? p.ink : p.dim;
         tape.setTextColor(color);
         tape.setFont(cardinal ? &fonts::DejaVu40 : &fonts::DejaVu24);
-        tape.drawString(points[mark / 45], x, 38);
+        tape.drawString(points[mark / 45], x, 34);
     }
     tape.fillTriangle(mid - 9, 1, mid + 9, 1, mid, 16, on ? p.accent : p.off);
-    tape.setFont(&fonts::DejaVu18);
+    tape.setFont(&fonts::DejaVu24);
     tape.setTextColor(on ? p.ink : p.off);
     char s[16];
     if (on) {
         snprintf(s, sizeof s, "%03d", (int)lroundf(shownAz) % 360);
-        tape.drawString(s, mid, 67);
-        tape.drawCircle(mid + tape.textWidth(s) / 2 + 5, 61, 3, p.ink);
+        tape.drawString(s, mid, 64);
+        tape.drawCircle(mid + tape.textWidth(s) / 2 + 6, 57, 3, p.ink);
     } else {
-        tape.drawString("not aligned", mid, 67);
+        tape.drawString("not aligned", mid, 64);
     }
     tape.pushSprite(kTapeX, 4);
 }
@@ -595,7 +600,6 @@ void settingsPage() {
     snprintf(s, sizeof s, "%d%%", (settings.brightness * 100 + 127) / 255);
     toggleRow(16, y + 200, "Brightness", s, [changed] {
         settings.brightness = settings.brightness >= 255 ? 40 : settings.brightness >= 160 ? 255 : settings.brightness >= 90 ? 160 : 90;
-        M5.Display.setBrightness(settings.brightness);
         changed();
     });
     toggleRow(648, y + 200, "Relearn which way is up", state.learnedUp ? "Learned" : "Waiting", [] {
@@ -1036,6 +1040,43 @@ void phonePage() {
     words("Closes when you leave this screen, or after 10 minutes without use.", x, y + 356, p.dim, &fonts::DejaVu18);
 }
 
+// ---- battery
+
+void backlight() {
+    static int applied = -1;
+    int wanted = settings.brightness;
+    // A QR code is mostly white: keep it low at night.
+    if (settings.night && state.screen == Screen::Phone) wanted = min(wanted, 40);
+    if (dimmed) wanted = min(wanted, 20);
+    if (wanted == applied) return;
+    applied = wanted;
+    M5.Display.setBrightness(wanted);
+}
+
+// Moving the tablet counts as use; so does following a guide. The threshold is well above
+// what gyro drift adds in kDimAfterMs.
+void watchStillness() {
+    static Vec facing, top;
+    Camera cam = camera();
+    if (dot(cam.f, facing) < cosf(5 * sky::kRad) || dot(cam.u, top) < cosf(5 * sky::kRad)) {
+        facing = cam.f, top = cam.u;
+        activeAt = millis();
+    }
+    if (state.guide.kind != Kind::None || state.screen == Screen::Phone) activeAt = millis();
+    dimmed = millis() - activeAt > kDimAfterMs;
+}
+
+// At rest the sky creeps: redraw it five times a second instead of sixty.
+bool worthDrawing(const Camera& cam) {
+    static Vec facing, right;
+    static uint32_t at;
+    bool moved = dot(cam.f, facing) < cosf(0.05f * sky::kRad) || dot(cam.r, right) < cosf(0.05f * sky::kRad);
+    bool busy = state.guide.kind != Kind::None || millis() - activeAt < 500;  // guide text, fresh taps
+    if (!moved && !busy && millis() - at < 200) return false;
+    facing = cam.f, right = cam.r, at = millis();
+    return true;
+}
+
 // ---- join animation
 
 bool cardShowing() { return anim != Anim::None && state.screen == Screen::Networks && !*forgetAsk; }
@@ -1308,8 +1349,7 @@ void uiBegin() {
         settings.brightness = prefs.getUChar("bright", settings.brightness);
         settings.magLimit = prefs.getFloat("mag", settings.magLimit);
         settings.zone = prefs.getUChar("zone", settings.zone);
-        state.lat = prefs.getFloat("lat", state.lat);
-        state.lon = prefs.getFloat("lon", state.lon);
+        if (prefs.isKey("lat")) state.lat = prefs.getFloat("lat"), state.lon = prefs.getFloat("lon");
         if (settings.zone >= kZoneCount) settings.zone = 0;
         prefs.end();
     }
@@ -1320,6 +1360,8 @@ void uiBegin() {
 void uiRefresh() { dirty = true; }
 
 void uiFrame() {
+    watchStillness();
+    backlight();
     updateBodies();
     web::want(state.screen == Screen::Phone);
     static uint32_t webSeen = 0;
@@ -1361,12 +1403,24 @@ void uiFrame() {
     }
     animate();
     if (state.screen != Screen::Sky) return;
-    drawSky(camera(), skyCleared);
-    skyCleared = false;
+    Camera cam = camera();
+    if (worthDrawing(cam) || skyCleared) {
+        drawSky(cam, skyCleared);
+        skyCleared = false;
+    }
     if (state.guide.kind != Kind::None) guideWords();
 }
 
 void uiTouch(int x, int y, int dx, int dy, bool pressed, bool clicked) {
+    static bool waking = false;
+    static uint32_t touchedAt;
+    if (dimmed) waking = true;
+    else if (millis() - touchedAt > 100) waking = false;  // a waking drag ends without a click
+    touchedAt = activeAt = millis(), dimmed = false;
+    if (waking) {
+        if (clicked) waking = false;
+        return;
+    }
     static bool dragged = false, down = false;
     static int startX, startY;
     if (pressed && !down) dragged = false, startX = x, startY = y;  // a drag does not end in a click

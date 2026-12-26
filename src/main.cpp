@@ -42,8 +42,10 @@ void loop() {
     worst = max(worst, took);
     frames++;
     if (millis() - report >= 5000) {
-        Serial.printf("[sky] fps=%lu frame_ms_avg=%.1f max=%.1f screen=%d fix=%d learned=%d\n", (unsigned long)(frames / 5),
-                      busy / 1000.0f / frames, worst / 1000.0f, (int)state.screen, state.fix, state.learnedUp);
+        Serial.printf("[sky] fps=%lu frame_ms_avg=%.1f max=%.1f screen=%d fix=%d learned=%d internal=%u psram=%u up=%lu\n",
+                      (unsigned long)(frames / 5), busy / 1000.0f / frames, worst / 1000.0f, (int)state.screen, state.fix,
+                      state.learnedUp, heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ESP.getFreePsram(),
+                      (unsigned long)(millis() / 1000));
         frames = busy = worst = 0;
         report = millis();
     }
