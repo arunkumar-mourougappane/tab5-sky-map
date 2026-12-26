@@ -68,9 +68,9 @@ Saved Wi-Fi (up to 16), last location, time zone, display options, night mode, g
 
 ## Wi-Fi
 
-- Join the strongest saved network in range; try the next on failure; back off.
+- Join the strongest saved network in range; try the next on failure; back off from 30 s to 5 min. One task owns the radio (`src/net.cpp`); names and passwords are never logged.
 - Scan from the tablet; save on a successful join.
-- `.env` entries are compiled in (`include/wifi_seed.h`, **implemented**) and will be merged into NVS when the set changes, so a forgotten network does not return on every boot.
+- `.env` entries are compiled in (`include/wifi_seed.h`) and merged into NVS when the set changes, so a forgotten network does not return on every boot.
 - 2.4 GHz only. Radio queries go to the C6 and can block for seconds, so poll signal strength no more than every 10 s, off the render task.
 
 ## SD card

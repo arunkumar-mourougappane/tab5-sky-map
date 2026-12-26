@@ -40,7 +40,7 @@ struct Settings {
     uint8_t zone = 2;  // index into kZones
 };
 
-enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing };
+enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing, Networks, Scan, Password };
 
 // Display only: all calculation is in universal time.
 struct Zone {
@@ -72,6 +72,7 @@ struct State {
     Screen screen = Screen::Sky;
     Selection selected, guide, alignOn;
     bool follow = true, aligned = false, card = false;
+    bool maskNames = false;  // for screenshots: show no network names
     uint32_t alignedAt = 0;
     float yaw = 135;                 // degrees added to the sensor azimuth
     float viewAz = 135, viewAlt = 35;  // used when not following
@@ -119,6 +120,7 @@ bool pickObject(int x, int y, Selection& out);
 // ui.cpp
 void uiBegin();
 void uiFrame();
+void uiRefresh();
 void uiTouch(int x, int y, int dx, int dy, bool pressed, bool clicked);
 void saveSettings();
 

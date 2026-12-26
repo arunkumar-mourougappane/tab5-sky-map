@@ -1,6 +1,8 @@
 // Serial console for testing without hands:  SHOT | TAP x y | DRAG x0 y0 x1 y1 | STATS
 // SHOT replies "SHOT 640 360\n" and then raw little-endian-swapped RGB565, half size.
 #include "app.h"
+#include "net.h"
+#include "wifi_seed.h"
 
 namespace app {
 
@@ -44,6 +46,13 @@ void consolePoll() {
             uiTouch(a, b, 0, 0, true, false);
             uiTouch(c, d, c - a, d - b, true, false);
             uiTouch(c, d, 0, 0, false, true);
+        } else if (!strcmp(line, "MASK")) {
+            state.maskNames = true;
+            uiRefresh();
+        } else if (!strcmp(line, "FAILJOIN away")) {  // a network that does not exist
+            net::join("skymap-no-such-network", "not-a-password");
+        } else if (!strcmp(line, "FAILJOIN password") && kWifiSeedCount) {  // the first .env network, wrongly
+            net::join(kWifiSeeds[0].ssid, "not-the-password");
         } else if (!strcmp(line, "STATS")) {
             Serial.printf("STATS screen=%d selected=%d guide=%d aligned=%d follow=%d fov=%.0f az=%.0f alt=%.0f internal=%u psram=%u\n",
                           (int)state.screen, (int)state.selected.kind, (int)state.guide.kind, state.aligned, state.follow,

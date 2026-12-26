@@ -6,6 +6,7 @@
 #include <functional>
 
 #include "app.h"
+#include "net.h"
 
 namespace app {
 
@@ -29,6 +30,22 @@ enum class List { Bright, Messier, Results };
 List list = List::Bright;
 int listPage;
 char query[24];
+char secret[64];              // password being typed
+char joinName[33];            // network it is for
+char forgetAsk[33];           // network awaiting "Forget?" confirmation
+bool showSecret, shift, symbols;
+int netPage;
+const char* fieldError;       // shown under the field until the next key
+net::Snapshot wifi;
+
+// Joining sweeps until it ends; success and failure draw themselves, then leave.
+enum class Anim { None, Joining, Success, Failure };
+Anim anim;
+uint32_t animAt, animStep;
+bool cardDrawn;
+char animName[33];
+constexpr uint32_t kResultMs = 1600;
+constexpr int kCardX = 440, kCardY = 200, kCardW = 400, kCardH = 340;
 bool dirty = true;       // chrome and sky must be repainted
 bool skyCleared = true;  // the map forgets what it had drawn
 
@@ -157,6 +174,21 @@ void degreesText(float value, const char* suffix, int x, int y, uint16_t color, 
     words(suffix, x + w + 16, y, color, font);
 }
 
+void openNetworks();
+void watchNetwork();
+void animate();
+bool cardShowing();
+bool keyboardUp();
+void wifiSymbol(int x, int y, int strength);
+
+// Network names are hidden in screenshots taken by the test script.
+const char* shownName(const char* ssid, int number) {
+    static char masked[24];
+    if (!state.maskNames || !*ssid) return ssid;
+    snprintf(masked, sizeof masked, number ? "network %d" : "network", number);
+    return masked;
+}
+
 void go(Screen screen) {
     state.screen = screen;
     state.selected = {};
@@ -180,6 +212,7 @@ Shown current() {
     s.satellites = state.satellites;
     s.fix = state.fix;
     s.card = state.card;
+    s.wifi = net::strength();
     s.aligned = state.aligned;
     s.minute = (int)(unixNow() / 60);
     static uint32_t at = 0;
@@ -195,6 +228,21 @@ Shown current() {
     s.battery = level;
     s.charging = charging;
     return s;
+}
+
+void wifiSymbol(int x, int y, int strength) {
+    auto& d = M5.Display;
+    uint16_t off = strength ? p.edge : p.dim;
+    d.fillCircle(x, y - 2, 5, strength ? p.ink : off);
+    d.fillArc(x, y, 24, 19, 230, 310, strength >= 2 ? p.ink : off);
+    d.fillArc(x, y, 40, 35, 230, 310, strength >= 3 ? p.ink : off);
+    if (!strength) thick(x - 24, y - 40, x + 24, y + 2, off);
+}
+
+void openNetworks() {
+    netPage = 0;
+    forgetAsk[0] = 0;
+    go(Screen::Networks);
 }
 
 void bar(const Shown& s, bool barOnly = false) {
@@ -214,17 +262,15 @@ void bar(const Shown& s, bool barOnly = false) {
     } else {
         thick(34, 26, 70, 62, gps);
     }
-    uint16_t wifi = p.dim;  // Wi-Fi is not managed yet: shown as off
-    d.fillArc(164, 62, 40, 35, 230, 310, wifi);
-    d.fillArc(164, 62, 24, 19, 230, 310, wifi);
-    d.fillCircle(164, 60, 5, wifi);
-    thick(140, 22, 188, 64, wifi);
+    wifiSymbol(164, 62, s.wifi);
     uint16_t card = s.card ? p.ink : p.bad;
     d.drawRect(238, 24, 30, 40, card), d.drawRect(239, 25, 28, 38, card);
     d.fillTriangle(256, 24, 268, 24, 268, 36, p.panel);
     thick(256, 24, 268, 36, card);
     if (!s.card) thick(243, 34, 263, 54, card), thick(263, 34, 243, 54, card);
-    target(8, 4, 300, 80, [] { go(Screen::Status); });
+    target(8, 4, 108, 80, [] { go(Screen::Status); });
+    target(116, 4, 96, 80, [] { openNetworks(); });
+    target(212, 4, 96, 80, [] { go(Screen::Status); });
 
     int x = kW - 408;
     uint16_t align = s.aligned ? p.good : p.warn;
@@ -407,6 +453,7 @@ void settingsPage() {
     toggleRow(16, y + 300, "Time zone", kZones[settings.zone].name, [] { go(Screen::Zone); });
     toggleRow(648, y + 300, "Messier and deep-sky rings", settings.deepSky ? "On" : "Off",
               [changed] { settings.deepSky = !settings.deepSky, changed(); });
+    toggleRow(16, y + 400, "Wi-Fi networks", net::strength() ? "Connected" : "Off line", openNetworks);
 }
 
 void zonePage() {
@@ -452,7 +499,9 @@ void statusPage() {
     } else {
         row("Not aligned.", "Left and right may be wrong.", p.warn);
     }
-    row("Wi-Fi.", "Not available in this build yet.", p.dim);
+    net::read(wifi);
+    if (*wifi.connected) row("Wi-Fi connected.", shownName(wifi.connected, 0), p.good);
+    else row("Wi-Fi off line.", "The sky map works without it.", p.dim);
 }
 
 // ---- search
@@ -474,6 +523,16 @@ void describe(const Selection& what, char* out, size_t size) {
     const char* common = what.kind == Kind::Deep ? catalog.names + catalog.deep[what.index].name : "";
     if (*common) snprintf(out, size, "%s  %.32s", name, common);
     else snprintf(out, size, "%s", name);
+}
+
+void pageArrows(int& page, int top) {
+    auto arrow = [&page](int y, int way) {
+        button(kW - 152, y, 136, 140, [&page, way] { page += way, dirty = true; });
+        int cx = kW - 84, cy = y + 70;
+        M5.Display.fillTriangle(cx - 26, cy - 14 * way, cx + 26, cy - 14 * way, cx, cy + 18 * way, p.ink);
+    };
+    arrow(top, -1);
+    arrow(top + 240, 1);
 }
 
 void browsePage() {
@@ -513,61 +572,113 @@ void browsePage() {
     }
     char pageText[16];
     snprintf(pageText, sizeof pageText, "%d/%d", listPage + 1, pages);
-    words(pageText, kW - 80, kBarH + 408, p.dim, &fonts::DejaVu24, textdatum_t::middle_center);
-    auto arrowButton = [](int y, int way) {
-        button(kW - 152, y, 136, 140, [way] { listPage += way, dirty = true; });
-        int cx = kW - 84, cy = y + 70;
-        M5.Display.fillTriangle(cx - 26, cy + 14 * way * -1, cx + 26, cy - 14 * way, cx, cy + 18 * way, p.ink);
-    };
-    arrowButton(kBarH + 208, -1);
-    arrowButton(kBarH + 448, 1);
+    words(pageText, kW - 84, kBarH + 408, p.dim, &fonts::DejaVu24, textdatum_t::middle_center);
+    pageArrows(listPage, kBarH + 208);
 }
 
-// The text field and the best matches; redrawn on every key without touching the keys.
+bool typingSecret() { return state.screen == Screen::Password; }
+
+// The text field and what goes under it; redrawn on every key without touching the keys.
 void typed() {
     auto& d = M5.Display;
     targetCount = keysEnd;
     d.startWrite();
-    d.fillRect(124, 10, 1020, 88, p.panel);
-    d.drawRect(124, 10, 1020, 88, settings.night ? p.ink : p.accent);
-    char shownText[32];
-    snprintf(shownText, sizeof shownText, "%s_", query);
-    words(*query ? shownText : "Name or number_", 152, 54, *query ? p.ink : p.dim, &fonts::DejaVu40, textdatum_t::middle_left);
+    int width = typingSecret() ? 900 : 1020;
+    d.fillRect(124, 10, width, 88, p.panel);
+    d.drawRect(124, 10, width, 88, settings.night ? p.ink : p.accent);
     d.fillRect(0, 108, kW, 108, p.back);
-    Selection best[4];
-    int n = searchCatalog(query, best, 4);
-    if (*query && !n) words("No match. Try Vega or M31.", kW / 2, 160, p.ink, &fonts::DejaVu24, textdatum_t::middle_center);
-    for (int i = 0; i < n; i++) {
-        Selection what = best[i];
-        char name[32];
-        objectName(what, name, sizeof name);
-        button(16 + i * 314, 116, 306, 92, [what] { choose(what); });
-        const char* common = what.kind == Kind::Deep ? catalog.names + catalog.deep[what.index].name : "";
-        words(name, 169 + i * 314, *common ? 146 : 162, p.ink, &fonts::DejaVu24, textdatum_t::middle_center);
-        if (*common) {
-            char brief[22];
-            snprintf(brief, sizeof brief, strlen(common) < sizeof brief ? "%s" : "%.18s...", common);
-            words(brief, 169 + i * 314, 178, p.dim, &fonts::DejaVu18, textdatum_t::middle_center);
+    char line[80];
+    if (typingSecret()) {
+        size_t n = strlen(secret);
+        if (showSecret) snprintf(line, sizeof line, "%s_", secret);
+        else {
+            memset(line, '*', n);
+            strcpy(line + n, "_");
+        }
+        const lgfx::IFont* font = d.textWidth(line, &fonts::DejaVu40) > width - 56 ? &fonts::DejaVu18 : &fonts::DejaVu40;
+        words(n ? line : "Password_", 152, 54, n ? p.ink : p.dim, font, textdatum_t::middle_left);
+        if (fieldError) words(fieldError, kW / 2, 160, p.bad, &fonts::DejaVu24, textdatum_t::middle_center);
+        else {
+            snprintf(line, sizeof line, "Password for %s, 8 to 63 characters.", shownName(joinName, 0));
+            words(line, kW / 2, 160, p.dim, &fonts::DejaVu24, textdatum_t::middle_center);
+        }
+    } else {
+        snprintf(line, sizeof line, "%s_", query);
+        words(*query ? line : "Name or number_", 152, 54, *query ? p.ink : p.dim, &fonts::DejaVu40, textdatum_t::middle_left);
+        Selection best[4];
+        int n = searchCatalog(query, best, 4);
+        if (*query && !n) words("No match. Try Vega or M31.", kW / 2, 160, p.ink, &fonts::DejaVu24, textdatum_t::middle_center);
+        for (int i = 0; i < n; i++) {
+            Selection what = best[i];
+            char name[32];
+            objectName(what, name, sizeof name);
+            button(16 + i * 314, 116, 306, 92, [what] { choose(what); });
+            const char* common = what.kind == Kind::Deep ? catalog.names + catalog.deep[what.index].name : "";
+            words(name, 169 + i * 314, *common ? 146 : 162, p.ink, &fonts::DejaVu24, textdatum_t::middle_center);
+            if (*common) {
+                char brief[22];
+                snprintf(brief, sizeof brief, strlen(common) < sizeof brief ? "%s" : "%.18s...", common);
+                words(brief, 169 + i * 314, 178, p.dim, &fonts::DejaVu18, textdatum_t::middle_center);
+            }
         }
     }
     d.endWrite();
 }
 
 void press(char key) {
-    size_t n = strlen(query);
+    char* text = typingSecret() ? secret : query;
+    size_t size = typingSecret() ? sizeof secret : sizeof query, n = strlen(text);
+    fieldError = nullptr;
     if (key == '\b') {
-        if (n) query[n - 1] = 0;
-    } else if (n + 1 < sizeof query) {
-        query[n] = key, query[n + 1] = 0;
+        if (n) text[n - 1] = 0;
+    } else if (n + 1 < size) {
+        text[n] = key, text[n + 1] = 0;
     }
     typed();
 }
 
+void submit() {
+    if (!typingSecret()) {
+        list = *query ? List::Results : List::Bright, listPage = 0, go(Screen::Browse);
+        return;
+    }
+    if (strlen(secret) < 8) {
+        fieldError = "That password is too short. It needs at least 8 characters.";
+        typed();
+        return;
+    }
+    net::join(joinName, secret);
+    memset(secret, 0, sizeof secret);
+    openNetworks();
+}
+
+void eye(int x, int y, uint16_t color, uint16_t behind) {
+    auto& d = M5.Display;
+    d.fillEllipse(x, y, 30, 18, color);
+    d.fillEllipse(x, y, 24, 13, behind);
+    d.fillCircle(x, y, 9, color);
+}
+
 void typingPage() {
+    bool hidden = typingSecret();
     M5.Display.fillScreen(p.back);
-    iconButton(16, 10, 96, 88, Icon::Back, [] { go(Screen::Browse); });
-    iconButton(1156, 10, 108, 88, Icon::Close, [] { query[0] = 0, typed(); });
-    static const char* rows[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    iconButton(16, 10, 96, 88, Icon::Back, [] {
+        memset(secret, 0, sizeof secret);
+        go(typingSecret() ? Screen::Networks : Screen::Browse);
+    });
+    iconButton(1156, 10, 108, 88, Icon::Close, [] {
+        (typingSecret() ? secret : query)[0] = 0;
+        fieldError = nullptr;
+        typed();
+    });
+    if (hidden) {
+        button(1036, 10, 108, 88, [] { showSecret = !showSecret, dirty = true; }, showSecret);
+        eye(1090, 54, showSecret ? p.onAccent : p.ink, showSecret ? p.accent : p.face);
+    }
+    static const char* letters[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    static const char* capitals[] = {"1234567890", "QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM"};
+    static const char* marks[] = {"!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?~", "\\|`"};
+    const char* const* rows = !hidden ? letters : symbols ? marks : shift ? capitals : letters;
     for (int r = 0; r < 4; r++) {
         int n = strlen(rows[r]), x = (kW - (n * 126 - 8)) / 2, y = 228 + r * 96;
         for (int i = 0; i < n; i++, x += 126) {
@@ -577,16 +688,258 @@ void typingPage() {
             words(label, x + 59, y + 44, p.ink, &fonts::DejaVu40, textdatum_t::middle_center);
         }
     }
-    button(230, 612, 440, 88, [] { press(' '); });
-    thick(390, 652, 390, 670, p.ink), thick(390, 670, 510, 670, p.ink), thick(510, 670, 510, 652, p.ink);
+    // Passwords need capitals and punctuation; the search box does not.
+    int spaceX = 230, spaceW = 440;
+    if (hidden) {
+        spaceX = 390, spaceW = 280;
+        button(70, 612, 150, 88, [] { shift = !shift, symbols = false, dirty = true; }, shift && !symbols);
+        uint16_t up = shift && !symbols ? p.onAccent : p.ink;
+        M5.Display.fillTriangle(145, 632, 121, 660, 169, 660, up);
+        M5.Display.fillRect(135, 660, 21, 20, up);
+        button(230, 612, 150, 88, [] { symbols = !symbols, dirty = true; });
+        words(symbols ? "abc" : "#+=", 305, 656, p.ink, &fonts::DejaVu40, textdatum_t::middle_center);
+    }
+    button(spaceX, 612, spaceW, 88, [] { press(' '); });
+    int mid = spaceX + spaceW / 2;
+    thick(mid - 60, 652, mid - 60, 670, p.ink), thick(mid - 60, 670, mid + 60, 670, p.ink), thick(mid + 60, 670, mid + 60, 652, p.ink);
     button(682, 612, 200, 88, [] { press('\b'); });  // backspace: a tag pointing left, with a cross
     thick(750, 656, 772, 634, p.ink), thick(772, 634, 822, 634, p.ink), thick(822, 634, 822, 678, p.ink);
     thick(822, 678, 772, 678, p.ink), thick(772, 678, 750, 656, p.ink);
     thick(785, 646, 805, 666, p.ink), thick(805, 646, 785, 666, p.ink);
-    button(894, 612, 244, 88, [] { list = *query ? List::Results : List::Bright, listPage = 0, go(Screen::Browse); }, true);
+    button(894, 612, 244, 88, submit, true);
     thick(988, 656, 1006, 674, p.onAccent), thick(1006, 674, 1044, 636, p.onAccent);
     keysEnd = targetCount;
     typed();
+}
+
+// ---- Wi-Fi
+
+void networkRow(int y, const char* name, const char* state, uint16_t stateColor, int strength,
+                std::function<void()> act, int width) {
+    panel(16, y, width, 92, 24);
+    if (strength >= 0) wifiSymbol(64, y + 66, strength);
+    words(name, strength >= 0 ? 112 : 44, y + 46, p.ink, &fonts::DejaVu40, textdatum_t::middle_left);
+    words(state, 16 + width - 28, y + 46, stateColor, &fonts::DejaVu24, textdatum_t::middle_right);
+    target(16, y, width, 92, std::move(act));
+}
+
+void pageNumber(int count, int rows) {
+    int pages = max(1, (count + rows - 1) / rows);
+    netPage = constrain(netPage, 0, pages - 1);
+    char s[16];
+    snprintf(s, sizeof s, "%d/%d", netPage + 1, pages);
+    words(s, kW - 84, kBarH + 372, p.dim, &fonts::DejaVu24, textdatum_t::middle_center);
+}
+
+void askPassword(const char* ssid) {
+    strlcpy(joinName, ssid, sizeof joinName);
+    memset(secret, 0, sizeof secret);
+    showSecret = shift = symbols = false;
+    fieldError = nullptr;
+    go(Screen::Password);
+}
+
+// The last thing that happened, said plainly.
+void eventLine(int y) {
+    char s[120];
+    const char* name = shownName(wifi.subject, 0);
+    uint16_t color = p.ink;
+    switch (wifi.event) {
+        case net::Event::Joining:
+        case net::Event::Joined: return;
+        case net::Event::WrongPassword:
+            snprintf(s, sizeof s, "Could not join %s. Tap here to type the password again.", name), color = p.bad;
+            target(16, y - 16, 1096, 56, [ssid = String(wifi.subject)] { askPassword(ssid.c_str()); });
+            break;
+        case net::Event::NotInRange:
+            snprintf(s, sizeof s, "Could not reach %s. Move closer and try again.", name), color = p.bad;
+            break;
+        case net::Event::Full:
+            snprintf(s, sizeof s, "Connected, but not saved: 16 networks are saved. Forget one first."), color = p.warn;
+            break;
+        default:
+            snprintf(s, sizeof s, *wifi.connected ? "Connected." : "Not connected. The sky map works without Wi-Fi.");
+    }
+    words(s, 24, y, color);
+}
+
+void networksPage() {
+    net::read(wifi);
+    pageFrame("Saved networks");
+    button(kW - 112, kBarH + 10, 96, 88, [] { netPage = 0, net::scan(), go(Screen::Scan); }, true);
+    searchGlass(kW - 64, kBarH + 54, p.onAccent);
+    eventLine(kBarH + 120);
+    constexpr int kRows = 4;
+    pageNumber(wifi.saved.count, kRows);
+    if (!wifi.saved.count)
+        words("No saved networks. Press the magnifier to scan and add one.", 40, kBarH + 210, p.ink);
+    int y = kBarH + 160;
+    for (int i = netPage * kRows; i < min(wifi.saved.count, (netPage + 1) * kRows); i++, y += 100) {
+        char ssid[33];
+        strlcpy(ssid, wifi.saved.items[i].ssid, sizeof ssid);
+        bool here = !strcmp(ssid, wifi.connected);
+        networkRow(y, shownName(ssid, i + 1), here ? "Connected" : "Join", here ? p.good : p.dim, here ? wifi.strength : -1,
+                   [ssid = String(ssid), here] {
+                       if (!here) net::join(ssid.c_str(), nullptr);
+                   },
+                   984);
+        iconButton(1012, y, 100, 92, Icon::Close, [ssid = String(ssid)] {
+            strlcpy(forgetAsk, ssid.c_str(), sizeof forgetAsk);
+            dirty = true;
+        });
+    }
+    pageArrows(netPage, kBarH + 160);
+    if (*forgetAsk) {  // only the two answers can be pressed
+        targetCount = 0;
+        panel(280, 250, 720, 300, 32);
+        char s[64];
+        snprintf(s, sizeof s, "Forget %s?", shownName(forgetAsk, 0));
+        words(s, 320, 290, p.ink, &fonts::DejaVu40);
+        words("The saved password is deleted. You will need", 320, 356, p.ink);
+        words("to type it again to reconnect.", 320, 388, p.ink);
+        button(320, 440, 300, 88, [] { forgetAsk[0] = 0, dirty = true; }, true);
+        words("Keep", 470, 484, p.onAccent, &fonts::DejaVu40, textdatum_t::middle_center);
+        button(660, 440, 300, 88, [] { net::forget(forgetAsk), forgetAsk[0] = 0, dirty = true; });
+        words("Forget network", 810, 484, p.bad, &fonts::DejaVu24, textdatum_t::middle_center);
+    }
+}
+
+void scanPage() {
+    net::read(wifi);
+    pageFrame("Networks in range");
+    button(kW - 112, kBarH + 10, 96, 88, [] { netPage = 0, net::scan(); }, true);
+    searchGlass(kW - 64, kBarH + 54, p.onAccent);
+    words(wifi.scanning ? "Scanning..." : "2.4 GHz networks only. Tap one to join it.", 24, kBarH + 120, p.dim);
+    constexpr int kRows = 4;
+    pageNumber(wifi.foundCount, kRows);
+    if (!wifi.foundCount && !wifi.scanning && wifi.scanned)
+        words("No networks found. Move closer to the router and scan again.", 40, kBarH + 210, p.ink);
+    int y = kBarH + 160;
+    for (int i = netPage * kRows; i < min(wifi.foundCount, (netPage + 1) * kRows); i++, y += 100) {
+        const net::Found& f = wifi.found[i];
+        bool saved = wifi.saved.find(f.ssid) >= 0, open = f.open;
+        networkRow(y, shownName(f.ssid, i + 1), saved ? "Saved" : open ? "Open" : "Password", saved ? p.good : p.dim,
+                   f.strength,
+                   [ssid = String(f.ssid), saved, open] {
+                       if (saved || open) {
+                           net::join(ssid.c_str(), saved ? nullptr : "");
+                           openNetworks();
+                           return;
+                       }
+                       askPassword(ssid.c_str());
+                   },
+                   1096);
+    }
+    pageArrows(netPage, kBarH + 160);
+}
+
+// ---- join animation
+
+bool cardShowing() { return anim != Anim::None && state.screen == Screen::Networks && !*forgetAsk; }
+
+void startAnim(Anim next, const char* name) {
+    if (anim == next && next == Anim::Joining && !strcmp(name, animName)) return;
+    bool wasShowing = cardShowing();
+    anim = next;
+    animAt = millis();
+    animStep = 0;
+    cardDrawn = false;
+    strlcpy(animName, name, sizeof animName);
+    if (next == Anim::None && wasShowing) dirty = true;
+}
+
+// Follows what the radio reports.
+void watchNetwork() {
+    static uint32_t seen = 0;
+    static net::Event last = net::Event::None;
+    if (net::revision() == seen) return;
+    seen = net::revision();
+    static net::Snapshot now;
+    net::read(now);
+    if (now.event != last || (now.event == net::Event::Joining && strcmp(now.subject, animName))) {
+        last = now.event;
+        switch (now.event) {
+            case net::Event::Joining: startAnim(Anim::Joining, now.subject); break;
+            case net::Event::Joined: startAnim(Anim::Success, now.subject); break;
+            case net::Event::WrongPassword:
+            case net::Event::NotInRange: startAnim(Anim::Failure, now.subject); break;
+            case net::Event::Full: break;
+            case net::Event::None: startAnim(Anim::None, ""); break;
+        }
+    }
+    if (state.screen == Screen::Networks || state.screen == Screen::Scan) dirty = true;
+}
+
+// The part of a line from a to b that is `done` (0..1) drawn.
+void stroke(int x0, int y0, int x1, int y1, float done, uint16_t color) {
+    if (done <= 0) return;
+    done = min(done, 1.0f);
+    M5.Display.drawWideLine(x0, y0, x0 + (x1 - x0) * done, y0 + (y1 - y0) * done, 7.0f, color);
+}
+
+void sweep(int x, int y, int lit, int scale, uint16_t on, uint16_t off) {
+    auto& d = M5.Display;
+    d.fillCircle(x, y - 2 * scale, 5 * scale, lit >= 1 ? on : off);
+    d.fillArc(x, y, 24 * scale, 19 * scale, 230, 310, lit >= 2 ? on : off);
+    d.fillArc(x, y, 40 * scale, 35 * scale, 230, 310, lit >= 3 ? on : off);
+}
+
+// Draws over what is there without clearing first, so nothing flickers.
+void animate() {
+    if (anim == Anim::None) return;
+    uint32_t age = millis() - animAt;
+    bool finished = anim != Anim::Joining && age > kResultMs;
+    bool bar = !keyboardUp();
+    auto& d = M5.Display;
+    int lit = 1 + (age / 260) % 3;
+    uint16_t result = anim == Anim::Success ? p.good : p.bad;
+
+    d.startWrite();
+    // Status bar symbol, on every screen that has one.
+    uint32_t step = anim == Anim::Joining ? age / 260 + 1 : 1;
+    if (finished) {
+        anim = Anim::None;
+        if (bar) {
+            d.fillRect(132, 14, 66, 60, p.panel);
+            wifiSymbol(164, 62, net::strength());
+        }
+        if (state.screen == Screen::Networks) dirty = true;
+        d.endWrite();
+        return;
+    }
+    if (bar && step != animStep) {
+        d.fillRect(132, 14, 66, 60, p.panel);
+        if (anim == Anim::Joining) sweep(164, 62, lit, 1, p.accent, p.edge);
+        else sweep(164, 62, 3, 1, result, p.edge);
+    }
+
+    if (cardShowing()) {
+        int cx = kCardX + kCardW / 2, cy = kCardY + 140;
+        if (!cardDrawn) {
+            panel(kCardX, kCardY, kCardW, kCardH, 32);
+            const char* title = anim == Anim::Joining ? "Joining" : anim == Anim::Success ? "Connected" : "Not joined";
+            words(title, cx, kCardY + 272, anim == Anim::Joining ? p.ink : result, &fonts::DejaVu40, textdatum_t::middle_center);
+            words(shownName(animName, 0), cx, kCardY + 314, p.dim, &fonts::DejaVu24, textdatum_t::middle_center);
+            cardDrawn = true;
+            animStep = 0;
+        }
+        if (anim == Anim::Joining) {
+            if (step != animStep) sweep(cx, cy + 58, lit, 3, p.accent, p.face);
+        } else {  // ring 0-450 ms, then the tick or cross by 900 ms
+            float ring = min(age / 450.0f, 1.0f);
+            d.fillArc(cx, cy, 92, 80, 270, 270 + 360 * ring, result);
+            float draw = (age > 450 ? age - 450 : 0) / 450.0f;
+            if (anim == Anim::Success) {
+                stroke(cx - 42, cy + 4, cx - 12, cy + 34, draw * 2, result);
+                stroke(cx - 12, cy + 34, cx + 44, cy - 28, draw * 2 - 1, result);
+            } else {
+                stroke(cx - 32, cy - 32, cx + 32, cy + 32, draw * 2, result);
+                stroke(cx + 32, cy - 32, cx - 32, cy + 32, draw * 2 - 1, result);
+            }
+        }
+    }
+    animStep = step;
+    d.endWrite();
 }
 
 // Align: tablet flat, top edge at a known object, then confirm.
@@ -640,8 +993,12 @@ void alignPage() {
     words("Set heading", kW - 196, kH - 62, p.onAccent, &fonts::DejaVu40, textdatum_t::middle_center);
 }
 
+bool keyboardUp() { return state.screen == Screen::Typing || state.screen == Screen::Password; }
+
 void redraw() {
     loadPalette();
+    cardDrawn = false;
+    animStep = 0;
     targetCount = 0;
     shown = current();
     auto& d = M5.Display;
@@ -649,7 +1006,7 @@ void redraw() {
         d.fillRect(0, kBarH, kW, kH - kBarH - kDockH, TFT_BLACK);
         skyCleared = true;
     }
-    if (state.screen != Screen::Typing) bar(shown);  // the keyboard takes the whole panel
+    if (!keyboardUp()) bar(shown);  // the keyboard takes the whole panel
     switch (state.screen) {
         case Screen::Sky:
             dock();
@@ -659,7 +1016,10 @@ void redraw() {
         case Screen::Status: statusPage(); break;
         case Screen::Zone: zonePage(); break;
         case Screen::Browse: browsePage(); break;
-        case Screen::Typing: typingPage(); break;
+        case Screen::Typing:
+        case Screen::Password: typingPage(); break;
+        case Screen::Networks: networksPage(); break;
+        case Screen::Scan: scanPage(); break;
         case Screen::Align: alignPage(); break;
     }
 }
@@ -701,7 +1061,10 @@ void uiBegin() {
     applyZone();
 }
 
+void uiRefresh() { dirty = true; }
+
 void uiFrame() {
+    watchNetwork();
     Shown now = current();
     bool barChanged = memcmp(&now, &shown, sizeof now) != 0;
     static uint32_t sheetAt = 0;
@@ -709,12 +1072,14 @@ void uiFrame() {
         dirty = false;
         redraw();
         sheetAt = millis();
-    } else if (barChanged && state.screen != Screen::Typing) {
+    } else if (barChanged && !keyboardUp()) {
         shown = now;
         M5.Display.startWrite();
         bar(now, true);  // its touch areas are already recorded
+        animStep = 0;    // and the animated symbol goes back on top
         M5.Display.endWrite();
     }
+    animate();
     if (state.screen != Screen::Sky) return;
     if (state.selected.kind != Kind::None && millis() - sheetAt > 5000) {  // live altitude
         sheetAt = millis();
@@ -747,6 +1112,7 @@ void uiTouch(int x, int y, int dx, int dy, bool pressed, bool clicked) {
         }
     }
     if (!clicked) return;
+    if (cardShowing() && x >= kCardX && x < kCardX + kCardW && y >= kCardY && y < kCardY + kCardH) return;
     if (dragged) {
         dragged = false;
         return;
