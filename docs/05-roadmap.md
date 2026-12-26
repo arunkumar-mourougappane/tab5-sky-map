@@ -20,7 +20,7 @@ Each milestone ends with a check on the tablet.
 | Stage | Content | State |
 |---|---|---|
 | 1 | App shell: status bar, dock, details, pan and zoom, align, guide, night mode, saved settings | **Built**, driven over serial on the tablet; hand use and sky accuracy not yet checked |
-| 2 | Search with on-screen keyboard | |
+| 2 | Search with on-screen keyboard, bright-now and Messier lists | **Built**, driven over serial on the tablet; typing by hand not yet checked |
 | 3 | Wi-Fi: saved networks, scan, password entry | |
 | 4 | Sun, Moon, planets | |
 | 5 | Satellites and database updates | Needs a reachable satellite source |

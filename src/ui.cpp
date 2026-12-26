@@ -22,9 +22,13 @@ struct Target {
     int16_t x, y, w, h;
     std::function<void()> act;
 };
-constexpr int kMaxTargets = 32;
+constexpr int kMaxTargets = 64;  // the keyboard alone needs 40
 Target targets[kMaxTargets];
 int targetCount;
+enum class List { Bright, Messier, Results };
+List list = List::Bright;
+int listPage;
+char query[24];
 bool dirty = true;       // chrome and sky must be repainted
 bool skyCleared = true;  // the map forgets what it had drawn
 
@@ -37,7 +41,7 @@ uint16_t c(uint8_t r, uint8_t g, uint8_t b) { return M5.Display.color565(r, g, b
 
 void loadPalette() {
     if (settings.night)
-        p = {c(6, 0, 0),    c(26, 0, 0),   c(42, 2, 0),   c(110, 20, 14), c(255, 80, 66), c(210, 60, 50),
+        p = {c(6, 0, 0),    c(26, 0, 0),   c(42, 2, 0),   c(110, 20, 14), c(255, 80, 66), c(225, 68, 56),
              c(84, 8, 4),   c(255, 80, 66), c(255, 80, 66), c(255, 80, 66), c(255, 80, 66)};
     else
         p = {c(5, 7, 13),     c(24, 33, 58),   c(42, 57, 92),   c(90, 112, 160),  c(238, 242, 251), c(174, 187, 214),
@@ -132,6 +136,16 @@ void iconButton(int x, int y, int w, int h, Icon which, std::function<void()> ac
 void searchGlass(int x, int y, uint16_t color) {
     M5.Display.fillArc(x - 5, y - 5, 17, 13, 0, 360, color);
     thick(x + 7, y + 7, x + 20, y + 20, color);
+}
+
+void go(Screen screen);
+
+void iconKeyboard(int x, int y) {
+    auto& d = M5.Display;
+    button(x, y, 96, 88, [] { go(Screen::Typing); }, true);
+    d.drawRoundRect(x + 18, y + 24, 60, 40, 6, p.onAccent);
+    for (int i = 0; i < 4; i++) d.fillRect(x + 26 + i * 13, y + 34, 6, 6, p.onAccent);
+    d.fillRect(x + 30, y + 50, 36, 6, p.onAccent);
 }
 
 void degreesText(float value, const char* suffix, int x, int y, uint16_t color, const lgfx::IFont* font) {
@@ -256,8 +270,8 @@ void dock() {
     }
     const int w = 172, gap = 8;
     int x = 16;
-    button(x, top, w, h, [] {});  // search arrives in the next stage
-    searchGlass(x + w / 2, top + h / 2, p.dim);
+    button(x, top, w, h, [] { listPage = 0, go(Screen::Browse); });
+    searchGlass(x + w / 2, top + h / 2, p.ink);
     x += w + gap;
     iconButton(x, top, w, h, Icon::Follow, [] { state.follow = !state.follow, dirty = true; }, state.follow);
     x += w + gap;
@@ -319,9 +333,9 @@ void sheet() {
 
     float az, alt;
     sky::azAlt(sky::horizon(state.lat, lstNow()) * v, az, alt);
-    degreesText(alt, "up", x + 20, y + 112, p.ink, &fonts::DejaVu56);
-    words("azimuth", x + 250, y + 112, p.dim);
-    degreesText(az, "", x + 250, y + 142, p.ink, &fonts::DejaVu24);
+    degreesText(fabsf(alt), alt < 0 ? "below" : "up", x + 20, y + 112, alt < 0 ? p.warn : p.ink, &fonts::DejaVu56);
+    words("azimuth", x + 310, y + 112, p.dim);
+    degreesText(az, "", x + 310, y + 142, p.ink, &fonts::DejaVu24);
 
     if (mag > 90) snprintf(s, sizeof s, "Magnitude -");
     else snprintf(s, sizeof s, "Magnitude %.1f", mag);
@@ -441,6 +455,140 @@ void statusPage() {
     row("Wi-Fi.", "Not available in this build yet.", p.dim);
 }
 
+// ---- search
+
+int keysEnd;  // targets before this index belong to the keyboard
+
+void choose(const Selection& what) {
+    Vec v;
+    float ra, dec, mag;
+    if (!objectData(what, v, ra, dec, mag)) return;
+    if (!state.follow) sky::azAlt(sky::horizon(state.lat, lstNow()) * v, state.viewAz, state.viewAlt);
+    go(Screen::Sky);
+    select(what);
+}
+
+void describe(const Selection& what, char* out, size_t size) {
+    char name[32];
+    objectName(what, name, sizeof name);
+    const char* common = what.kind == Kind::Deep ? catalog.names + catalog.deep[what.index].name : "";
+    if (*common) snprintf(out, size, "%s  %.32s", name, common);
+    else snprintf(out, size, "%s", name);
+}
+
+void browsePage() {
+    pageFrame("Find an object");
+    iconKeyboard(kW - 112, kBarH + 10);
+    static const char* titles[] = {"Bright now", "Messier", "Results"};
+    for (int i = 0; i < (*query ? 3 : 2); i++) {
+        int x = 16 + i * 236;
+        button(x, kBarH + 110, 224, 88, [i] { list = (List)i, listPage = 0, dirty = true; }, list == (List)i);
+        words(titles[i], x + 112, kBarH + 154, list == (List)i ? p.onAccent : p.ink, &fonts::DejaVu24,
+              textdatum_t::middle_center);
+    }
+    static Selection items[128];
+    int count = list == List::Bright ? brightUp(items, 60)
+                : list == List::Messier ? messierList(items, 128)
+                                        : searchCatalog(query, items, 60);
+    constexpr int kRows = 4;
+    int pages = max(1, (count + kRows - 1) / kRows);
+    listPage = constrain(listPage, 0, pages - 1);
+    sky::Matrix m = sky::horizon(state.lat, lstNow());
+    int y = kBarH + 208;
+    if (!count) words(list == List::Results ? "No match. Try Vega or M31." : "Nothing to list.", 40, y + 30, p.ink);
+    for (int i = listPage * kRows; i < min(count, (listPage + 1) * kRows); i++, y += 100) {
+        Selection what = items[i];
+        char label[72], where[24];
+        describe(what, label, sizeof label);
+        Vec v;
+        float ra, dec, mag, az, alt;
+        objectData(what, v, ra, dec, mag);
+        sky::azAlt(m * v, az, alt);
+        if (alt > 0) snprintf(where, sizeof where, "up %.0f", alt);
+        else snprintf(where, sizeof where, "below horizon");
+        panel(16, y, 1096, 92, 24);
+        words(label, 44, y + 46, p.ink, &fonts::DejaVu40, textdatum_t::middle_left);
+        words(where, 1086, y + 46, alt > 0 ? p.good : p.dim, &fonts::DejaVu24, textdatum_t::middle_right);
+        target(16, y, 1096, 92, [what] { choose(what); });
+    }
+    char pageText[16];
+    snprintf(pageText, sizeof pageText, "%d/%d", listPage + 1, pages);
+    words(pageText, kW - 80, kBarH + 408, p.dim, &fonts::DejaVu24, textdatum_t::middle_center);
+    auto arrowButton = [](int y, int way) {
+        button(kW - 152, y, 136, 140, [way] { listPage += way, dirty = true; });
+        int cx = kW - 84, cy = y + 70;
+        M5.Display.fillTriangle(cx - 26, cy + 14 * way * -1, cx + 26, cy - 14 * way, cx, cy + 18 * way, p.ink);
+    };
+    arrowButton(kBarH + 208, -1);
+    arrowButton(kBarH + 448, 1);
+}
+
+// The text field and the best matches; redrawn on every key without touching the keys.
+void typed() {
+    auto& d = M5.Display;
+    targetCount = keysEnd;
+    d.startWrite();
+    d.fillRect(124, 10, 1020, 88, p.panel);
+    d.drawRect(124, 10, 1020, 88, settings.night ? p.ink : p.accent);
+    char shownText[32];
+    snprintf(shownText, sizeof shownText, "%s_", query);
+    words(*query ? shownText : "Name or number_", 152, 54, *query ? p.ink : p.dim, &fonts::DejaVu40, textdatum_t::middle_left);
+    d.fillRect(0, 108, kW, 108, p.back);
+    Selection best[4];
+    int n = searchCatalog(query, best, 4);
+    if (*query && !n) words("No match. Try Vega or M31.", kW / 2, 160, p.ink, &fonts::DejaVu24, textdatum_t::middle_center);
+    for (int i = 0; i < n; i++) {
+        Selection what = best[i];
+        char name[32];
+        objectName(what, name, sizeof name);
+        button(16 + i * 314, 116, 306, 92, [what] { choose(what); });
+        const char* common = what.kind == Kind::Deep ? catalog.names + catalog.deep[what.index].name : "";
+        words(name, 169 + i * 314, *common ? 146 : 162, p.ink, &fonts::DejaVu24, textdatum_t::middle_center);
+        if (*common) {
+            char brief[22];
+            snprintf(brief, sizeof brief, strlen(common) < sizeof brief ? "%s" : "%.18s...", common);
+            words(brief, 169 + i * 314, 178, p.dim, &fonts::DejaVu18, textdatum_t::middle_center);
+        }
+    }
+    d.endWrite();
+}
+
+void press(char key) {
+    size_t n = strlen(query);
+    if (key == '\b') {
+        if (n) query[n - 1] = 0;
+    } else if (n + 1 < sizeof query) {
+        query[n] = key, query[n + 1] = 0;
+    }
+    typed();
+}
+
+void typingPage() {
+    M5.Display.fillScreen(p.back);
+    iconButton(16, 10, 96, 88, Icon::Back, [] { go(Screen::Browse); });
+    iconButton(1156, 10, 108, 88, Icon::Close, [] { query[0] = 0, typed(); });
+    static const char* rows[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    for (int r = 0; r < 4; r++) {
+        int n = strlen(rows[r]), x = (kW - (n * 126 - 8)) / 2, y = 228 + r * 96;
+        for (int i = 0; i < n; i++, x += 126) {
+            char key = rows[r][i];
+            button(x, y, 118, 88, [key] { press(key); });
+            char label[2] = {key, 0};
+            words(label, x + 59, y + 44, p.ink, &fonts::DejaVu40, textdatum_t::middle_center);
+        }
+    }
+    button(230, 612, 440, 88, [] { press(' '); });
+    thick(390, 652, 390, 670, p.ink), thick(390, 670, 510, 670, p.ink), thick(510, 670, 510, 652, p.ink);
+    button(682, 612, 200, 88, [] { press('\b'); });  // backspace: a tag pointing left, with a cross
+    thick(750, 656, 772, 634, p.ink), thick(772, 634, 822, 634, p.ink), thick(822, 634, 822, 678, p.ink);
+    thick(822, 678, 772, 678, p.ink), thick(772, 678, 750, 656, p.ink);
+    thick(785, 646, 805, 666, p.ink), thick(805, 646, 785, 666, p.ink);
+    button(894, 612, 244, 88, [] { list = *query ? List::Results : List::Bright, listPage = 0, go(Screen::Browse); }, true);
+    thick(988, 656, 1006, 674, p.onAccent), thick(1006, 674, 1044, 636, p.onAccent);
+    keysEnd = targetCount;
+    typed();
+}
+
 // Align: tablet flat, top edge at a known object, then confirm.
 Selection brightestUp() {
     sky::Matrix m = sky::horizon(state.lat, lstNow());
@@ -501,7 +649,7 @@ void redraw() {
         d.fillRect(0, kBarH, kW, kH - kBarH - kDockH, TFT_BLACK);
         skyCleared = true;
     }
-    bar(shown);
+    if (state.screen != Screen::Typing) bar(shown);  // the keyboard takes the whole panel
     switch (state.screen) {
         case Screen::Sky:
             dock();
@@ -510,6 +658,8 @@ void redraw() {
         case Screen::Settings: settingsPage(); break;
         case Screen::Status: statusPage(); break;
         case Screen::Zone: zonePage(); break;
+        case Screen::Browse: browsePage(); break;
+        case Screen::Typing: typingPage(); break;
         case Screen::Align: alignPage(); break;
     }
 }
@@ -559,7 +709,7 @@ void uiFrame() {
         dirty = false;
         redraw();
         sheetAt = millis();
-    } else if (barChanged) {
+    } else if (barChanged && state.screen != Screen::Typing) {
         shown = now;
         M5.Display.startWrite();
         bar(now, true);  // its touch areas are already recorded

@@ -40,7 +40,7 @@ struct Settings {
     uint8_t zone = 2;  // index into kZones
 };
 
-enum class Screen { Sky, Settings, Status, Align, Zone };
+enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing };
 
 // Display only: all calculation is in universal time.
 struct Zone {
@@ -96,6 +96,11 @@ inline float lstNow() { return sky::siderealDeg(unixNow(), state.lon); }
 bool loadCatalog();
 const char* objectName(const Selection& s, char* buffer, size_t size);
 bool objectData(const Selection& s, sky::Vec& v, float& ra, float& dec, float& mag);
+
+// search.cpp: best matches first. Returns how many were written.
+int searchCatalog(const char* query, Selection* out, int max);
+int brightUp(Selection* out, int max);  // stars above the horizon, brightest first
+int messierList(Selection* out, int max);
 
 // sensors.cpp
 extern SemaphoreHandle_t i2cLock;

@@ -1,5 +1,6 @@
 // Host tests: pio test -e native
 #include <astro.h>
+#include <search.h>
 #include <skymath.h>
 #include <unity.h>
 
@@ -79,6 +80,21 @@ static void test_utc_seconds() {
     TEST_ASSERT_TRUE(utcSeconds(2028, 2, 29, 23, 59, 59) == 1835481599);
 }
 
+static void test_name_matching() {
+    char q[32];
+    normalise("NGC 0224", q, sizeof q);
+    TEST_ASSERT_EQUAL_STRING("ngc224", q);
+    normalise("M 100", q, sizeof q);
+    TEST_ASSERT_EQUAL_STRING("m100", q);
+    TEST_ASSERT_EQUAL_INT(0, matchName("ngc224", "NGC0224"));
+    TEST_ASSERT_EQUAL_INT(0, matchName("m31", "M31"));
+    TEST_ASSERT_EQUAL_INT(1, matchName("m3", "M31"));
+    TEST_ASSERT_EQUAL_INT(2, matchName("galaxy", "Andromeda Galaxy"));
+    TEST_ASSERT_EQUAL_INT(-1, matchName("ga", "Andromeda Galaxy"));
+    TEST_ASSERT_EQUAL_INT(-1, matchName("", "Vega"));
+    TEST_ASSERT_EQUAL_INT(-1, matchName("vega", ""));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -89,5 +105,6 @@ int main() {
     RUN_TEST(test_rise_and_set);
     RUN_TEST(test_guidance_angles);
     RUN_TEST(test_utc_seconds);
+    RUN_TEST(test_name_matching);
     return UNITY_END();
 }
