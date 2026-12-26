@@ -5,6 +5,8 @@
 ```sh
 pio run                               # application
 pio run -t upload -t monitor          # flash and watch
+pio run -e console -t upload          # the same, with the serial test console
+pio test -e native                    # host tests
 pio run -e hwprobe -t upload          # hardware probe (replaces the application)
 python3 -m unittest discover -s test/scripts
 ```
@@ -12,6 +14,8 @@ python3 -m unittest discover -s test/scripts
 The probe keeps the tablet busy for about 90 s and prints over serial. It prints no network names or coordinates. It joins the `.env` network and makes one request to CelesTrak without certificate checking.
 
 ## Driving the app over serial
+
+These scripts need the `console` build. The normal build ignores the port, because the console can tap the screen and read the setup PIN. Flash the normal build again when done.
 
 ```sh
 python3 tools/tablet.py PORT wait:4 tap:822,664 shot:settings.png stats
@@ -25,7 +29,15 @@ Coordinates are panel pixels (1280 x 720); screenshots are half size. Opening th
 python3 tools/webtest.py PORT
 ```
 
-Run with the tablet and computer on the same network. It opens the setup screen over USB, tries wrong PINs, foreign addresses and origins, and removes what it added.
+Needs the `console` build. Run with the tablet and computer on the same network. It opens the setup screen over USB, tries wrong PINs, foreign addresses and origins, and removes what it added.
+
+## Long run
+
+```sh
+python3 tools/soak.py PORT MINUTES
+```
+
+Needs the `console` build. It keeps switching screens, then reports restarts, crashes and the lowest free memory. It changes no setting.
 
 ## SD card test and tool
 
@@ -52,7 +64,7 @@ Copy `.env.example` to `.env`. `scripts/env_to_header.py` runs before each build
 
 A firmware image built this way contains the password. Do not attach it to a release.
 
-The probe reads these entries today. The application does not use them yet.
+The application adds these networks to its saved list, again whenever `.env` changes.
 
 ## Restoring what was on the tablet
 

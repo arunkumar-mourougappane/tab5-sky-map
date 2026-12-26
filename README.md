@@ -3,7 +3,7 @@ A sky map for tab5 that allows to view objects in space.
 
 For the M5Stack Tab5 with the M5Stack GPS/BDS Unit (SMA) on Port.A.
 
-**Status: design and hardware checks.** The application only draws a title so far.
+**Status: working, not yet checked against the real sky.** Point the tablet to see the stars, constellations, Sun, Moon, planets and eight satellites; tap or search for an object to see its details and be guided to it. Wi-Fi networks and location can be set on the tablet or from a phone. Progress and what is untested: [docs/05-roadmap.md](docs/05-roadmap.md).
 
 - [Documentation](docs/README.md)
 - [Screen mockups](docs/mockups/index.html)

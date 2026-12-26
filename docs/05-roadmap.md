@@ -25,6 +25,7 @@ Each milestone ends with a check on the tablet.
 | 4 | Sun, Moon, planets, top-bar compass | **Built**, positions tested against JPL Horizons; not yet checked against the real sky |
 | 5 | Satellites, passes and orbit updates | **Built**. ISS position agrees with a live tracker to about 1 km; no pass yet watched in the sky; star catalog updates not built |
 | 6 | Web setup | **Built**; rules checked from a computer over the home network with `tools/webtest.py`; joining the tablet's own network from a phone not yet tried |
+| 7 | Night mode, power, long run | **Built**: every screen red at night, backlight dims when idle, 30-minute long run. Battery life and an overnight run not measured |
 
 The app draws its own controls with M5GFX; LVGL and the PPA path in the architecture are not used.
 
