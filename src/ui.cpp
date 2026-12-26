@@ -517,11 +517,10 @@ void sheet() {
         words("Never look at the Sun through", x + 20, y + 336, p.warn);
         words("binoculars or a telescope.", x + 20, y + 366, p.warn);
     }
-    int bw = isSun ? w - 24 : (w - 36) / 2;
+    int bw = (w - 36) / 2;
     iconButton(x + 12, y + h - 100, bw, 88, Icon::Guide,
                [] { state.guide = state.selected, state.selected = {}, state.follow = true, dirty = true; }, true);
-    if (!isSun)
-        iconButton(x + 24 + bw, y + h - 100, bw, 88, Icon::Align, [] {
+    iconButton(x + 24 + bw, y + h - 100, bw, 88, Icon::Align, [] {
             state.alignOn = state.selected;
             go(Screen::Align);
         });
@@ -1059,8 +1058,13 @@ void animate() {
 }
 
 // Align: tablet flat, top edge at a known object, then confirm.
+bool isSunSelection(const Selection& s) { return s.kind == Kind::Body && s.index == sky::kSun; }
+
 Selection brightestUp() {
     sky::Matrix m = horizonNow();
+    float sunAz, sunAlt;
+    sky::azAlt(m * body(sky::kSun).direction(), sunAz, sunAlt);
+    if (sunAlt > 3 && sunAlt < 75) return {Kind::Body, sky::kSun};  // a usable shadow
     for (int i = 0; i < catalog.starCount; i++) {
         float az, alt;
         sky::azAlt(m * catalog.stars[i].v, az, alt);
@@ -1074,7 +1078,9 @@ void setHeading() {
     float ra, dec, mag, az, alt, topAz, topAlt;
     if (!objectData(state.alignOn, v, ra, dec, mag)) return;
     sky::azAlt(horizonNow() * v, az, alt);
-    sky::azAlt(attitude().toWorld(state.screenUp), topAz, topAlt);
+    sky::Attitude att = attitude();
+    Vec back = att.toWorld({0, 0, 1}), top = att.toWorld(state.screenUp);
+    sky::azAlt(sky::unit(back + top * -back.z), topAz, topAlt);
     state.yaw = sky::wrap360(az - topAz);
     state.aligned = true;
     state.alignedAt = millis();
@@ -1098,13 +1104,18 @@ void alignPage() {
     static const char* sides[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
     char name[32], s[96];
     objectName(state.alignOn, name, sizeof name);
-    snprintf(s, sizeof s, "1. Find %s, %s in the %s.", name, alt < 25 ? "low" : alt < 60 ? "half way up" : "high",
-             sides[(int)lroundf(az / 45) % 8]);
+    bool sun = isSunSelection(state.alignOn);
+    if (sun) snprintf(s, sizeof s, "1. Stand facing the Sun.");
+    else
+        snprintf(s, sizeof s, "1. Stand facing %s, %s in the %s.", name, alt < 25 ? "low" : alt < 60 ? "half way up" : "high",
+                 sides[(int)lroundf(az / 45) % 8]);
     words(s, 48, y + 34, p.ink, &fonts::DejaVu40);
-    words("2. Hold the tablet flat, screen up.", 48, y + 94, p.ink, &fonts::DejaVu40);
-    words("3. Point the top edge at it.", 48, y + 154, p.ink, &fonts::DejaVu40);
+    words("2. Hold the tablet flat, or upright.", 48, y + 94, p.ink, &fonts::DejaVu40);
+    words("3. Point the top edge, or the back, at it.", 48, y + 154, p.ink, &fonts::DejaVu40);
     words("4. Hold still and press Set heading.", 48, y + 214, p.ink, &fonts::DejaVu40);
-    words("Or tap any star on the map, then its compass button. Never align on the Sun.", 24, y + 322, p.dim);
+    words(sun ? "Do not stare at the Sun. Facing its direction is enough."
+              : "Or tap any object on the map, then its compass button.",
+          24, y + 322, sun ? p.warn : p.dim);
     button(kW - 376, kH - 108, 360, 92, setHeading, true);
     words("Set heading", kW - 196, kH - 62, p.onAccent, &fonts::DejaVu40, textdatum_t::middle_center);
 }
