@@ -1,6 +1,7 @@
 // Host tests: pio test -e native
 #include <astro.h>
 #include <netlist.h>
+#include <planets.h>
 #include <stdio.h>
 #include <search.h>
 #include <skymath.h>
@@ -119,6 +120,50 @@ static void test_saved_networks() {
     TEST_ASSERT_TRUE(net::hashText(net::hashText(1, "ab"), "c") != net::hashText(net::hashText(1, "a"), "bc"));
 }
 
+// Astrometric J2000 positions from JPL Horizons at 2026-12-26 and 2027-06-15, 00:00 UT.
+static const float kHorizons[kBodies][4] = {
+    {274.17649f, -23.38013f, 82.73454f, 23.26738f},  // Sun
+    {124.01217f, 21.54626f, 212.88557f, -18.65605f},  // Moon
+    {269.99455f, -24.69223f, 95.72124f, 21.39584f},  // Mercury
+    {225.75385f, -13.81947f, 65.85847f, 20.79017f},  // Venus
+    {161.40325f, 11.18562f, 165.07991f, 7.41197f},  // Mars
+    {148.91898f, 13.57793f, 144.72364f, 15.04113f},  // Jupiter
+    {8.10279f, 0.79666f, 23.99774f, 7.46859f},  // Saturn
+    {60.05298f, 20.44128f, 64.62725f, 21.28233f},  // Uranus
+    {1.72659f, -0.75767f, 6.15535f, 1.14444f},  // Neptune
+};
+
+static float separation(Vec a, Vec b) { return atan2f(length(cross(a, b)), dot(a, b)) / kRad; }
+
+static void test_sun_moon_planets_against_horizons() {
+    const long long dates[2] = {utcSeconds(2026, 12, 26, 0, 0, 0), utcSeconds(2027, 6, 15, 0, 0, 0)};
+    for (int when = 0; when < 2; when++) {
+        Body body[kBodies];
+        bodies(dates[when], body);
+        for (int i = 0; i < kBodies; i++) {
+            float error = separation(body[i].direction(), equatorial(kHorizons[i][2 * when], kHorizons[i][2 * when + 1]));
+            char message[48];
+            snprintf(message, sizeof message, "body %d date %d: %.3f deg", i, when, error);
+            TEST_MESSAGE(message);
+            TEST_ASSERT_TRUE_MESSAGE(error < 0.15f, message);
+        }
+    }
+}
+
+// The same source: the Moon from 51.48 N 0 E, and Jupiter in coordinates of date.
+static void test_parallax_and_precession() {
+    double when = utcSeconds(2026, 12, 26, 0, 0, 0);
+    Body body[kBodies];
+    bodies(when, body);
+    Matrix toDate = precession(when);
+    Body moon = fromPlace(body[kMoon], 51.48f, siderealDeg(when, 0), toDate);
+    TEST_ASSERT_TRUE(separation(moon.direction(), equatorial(124.35735f, 21.00326f)) < 0.15f);
+    Vec jupiter = toDate * equatorial(148.91898f, 13.57793f);
+    TEST_ASSERT_TRUE(separation(jupiter, equatorial(149.28983f, 13.44771f)) < 0.02f);
+    TEST_ASSERT_FLOAT_WITHIN(0.02f, 0.983f, body[kSun].distance());
+    TEST_ASSERT_FLOAT_WITHIN(0.3f, -2.37f, body[kJupiter].mag);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -131,5 +176,7 @@ int main() {
     RUN_TEST(test_utc_seconds);
     RUN_TEST(test_name_matching);
     RUN_TEST(test_saved_networks);
+    RUN_TEST(test_sun_moon_planets_against_horizons);
+    RUN_TEST(test_parallax_and_precession);
     return UNITY_END();
 }

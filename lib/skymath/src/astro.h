@@ -21,10 +21,10 @@ inline long long utcSeconds(int year, int month, int day, int hour, int minute, 
 enum class Track { RisesAndSets, AlwaysUp, NeverUp };
 
 // Seconds until a fixed object next rises or sets. `up` tells which of the two is meant.
-inline Track riseSet(float raDeg, float decDeg, float latDeg, float lstDeg, bool& up, float& seconds) {
-    constexpr float kHorizon = -0.566f;  // refraction at the horizon
+inline Track riseSet(float raDeg, float decDeg, float latDeg, float lstDeg, bool& up, float& seconds,
+                     float horizonDeg = -0.566f) {  // refraction at the horizon
     float p = latDeg * kRad, d = decDeg * kRad;
-    float c = (sinf(kHorizon * kRad) - sinf(p) * sinf(d)) / (cosf(p) * cosf(d));
+    float c = (sinf(horizonDeg * kRad) - sinf(p) * sinf(d)) / (cosf(p) * cosf(d));
     up = c < -1;
     seconds = 0;
     if (c < -1) return Track::AlwaysUp;
