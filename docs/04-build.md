@@ -19,6 +19,14 @@ python3 tools/tablet.py PORT wait:4 tap:822,664 shot:settings.png stats
 
 Coordinates are panel pixels (1280 x 720); screenshots are half size. Opening the port restarts the tablet. Needs pyserial.
 
+## Web setup checks
+
+```sh
+python3 tools/webtest.py PORT
+```
+
+Run with the tablet and computer on the same network. It opens the setup screen over USB, tries wrong PINs, foreign addresses and origins, and removes what it added.
+
 ## SD card test and tool
 
 ```sh

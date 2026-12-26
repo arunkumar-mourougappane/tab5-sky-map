@@ -132,3 +132,11 @@ Two ways in: the tablet's own access point (WPA2, random password shown as a QR 
 - Orbits come from CelesTrak where it can be reached, otherwise SatNOGS (data from Space-Track), with AMSAT as a last resort for the station. HTTPS certificates are checked.
 - `/skymap/sats.txt` holds the element lines. A new file is written as `sats.new` and swapped in, keeping `sats.old`, which is read if the swap was interrupted.
 - One update at most every 2 hours, remembered across restarts; by itself when the data is a day old, retrying 6 hours after a failure.
+
+## Web setup as built
+
+- Opened from the phone button on Settings; the server and the tablet's own WPA2 network (random 10-character password, shown with a QR code) exist only while that screen is up. It also answers on the home network address.
+- A random 4-digit PIN unlocks a session token; the fifth wrong PIN closes setup, as do 10 idle minutes.
+- Every request must carry a Host that is one of the tablet's addresses; every change also needs an Origin matching it. The rules are in `lib/netlist/src/websetup.h` with host tests.
+- The page adds Wi-Fi networks (saved without joining) and a location used while the GPS has no fix. It lists saved names only after unlocking and never sends a password.
+- The page is plain HTTP. On the tablet's own network WPA2 protects what is typed; over the home network, others on that network could read it.

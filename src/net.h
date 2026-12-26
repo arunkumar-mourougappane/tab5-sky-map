@@ -31,5 +31,9 @@ int strength();
 void scan();
 void join(const char* ssid, const char* password);  // nullptr: use the saved password
 void forget(const char* ssid);
+bool add(const char* ssid, const char* password);  // saves without joining; false if full or invalid
+// The tablet's own network, for phone setup. Saved networks are not retried while it is up.
+void accessPoint(const char* name, const char* password);  // nullptr name turns it off
+bool accessPointUp();
 
 }  // namespace net

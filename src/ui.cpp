@@ -8,6 +8,7 @@
 #include "app.h"
 #include "net.h"
 #include "sats.h"
+#include "web.h"
 
 namespace app {
 
@@ -576,6 +577,10 @@ void toggleRow(int x, int y, const char* label, const char* value, std::function
 
 void settingsPage() {
     pageFrame("Settings");
+    button(kW - 112, kBarH + 10, 96, 88, [] { go(Screen::Phone); }, true);  // setup from a phone
+    M5.Display.drawRoundRect(kW - 82, kBarH + 22, 36, 62, 8, p.onAccent);
+    M5.Display.drawRoundRect(kW - 81, kBarH + 23, 34, 60, 7, p.onAccent);
+    M5.Display.fillRect(kW - 70, kBarH + 74, 12, 4, p.onAccent);
     auto changed = [] { saveSettings(), dirty = true; };
     int y = kBarH + 112;
     toggleRow(16, y, "Constellation lines", settings.lines ? "On" : "Off", [changed] { settings.lines = !settings.lines, changed(); });
@@ -986,6 +991,51 @@ void scanPage() {
     pageArrows(netPage, kBarH + 160);
 }
 
+// ---- setup from a phone
+
+void phonePage() {
+    pageFrame("Set up from a phone");
+    web::Info in = web::info();
+    int y = kBarH + 112;
+    panel(16, y, kW - 32, 396, 28);
+    if (!in.running) {
+        if (in.closed == web::Closed::No) {
+            words("Starting...", 48, y + 40, p.ink, &fonts::DejaVu40);
+            return;
+        }
+        words(in.closed == web::Closed::Idle ? "Setup closed after 10 minutes without use."
+                                             : "Setup closed after 5 wrong PINs.",
+              48, y + 40, p.warn, &fonts::DejaVu40);
+        button(48, y + 130, 300, 92, [] { web::restart(); }, true);
+        words("Start again", 198, y + 176, p.onAccent, &fonts::DejaVu40, textdatum_t::middle_center);
+        return;
+    }
+    char s[96];
+    int x = 420;
+    if (*in.ownIp) {
+        snprintf(s, sizeof s, "WIFI:T:WPA;S:%s;P:%s;;", in.name, in.password);
+        M5.Display.fillRect(40, y + 24, 348, 348, TFT_WHITE);  // codes need a light border
+        M5.Display.qrcode(s, 56, y + 40, 316, 3);
+        snprintf(s, sizeof s, "1. Scan to join %s", in.name);
+        words(s, x, y + 28, p.ink, &fonts::DejaVu40);
+        snprintf(s, sizeof s, "or type the password %s", in.password);
+        words(s, x, y + 82, p.dim);
+        snprintf(s, sizeof s, "2. Open http://%s", in.ownIp);
+        words(s, x, y + 128, p.ink, &fonts::DejaVu40);
+    } else {
+        x = 48;
+        words("The tablet could not start its own network.", x, y + 28, p.warn, &fonts::DejaVu40);
+    }
+    words("3. Type this PIN", x, y + 186, p.ink, &fonts::DejaVu40);
+    words(in.pin, x + 390, y + 176, settings.night ? p.ink : p.accent, &fonts::DejaVu72);
+    if (*in.homeIp) {
+        snprintf(s, sizeof s, "Phone already on your Wi-Fi? Open http://%s instead.", in.homeIp);
+        words(s, x, y + 282, p.dim);
+    }
+    if (in.saved) words("Saved from the phone.", x, y + 320, p.good);
+    words("Closes when you leave this screen, or after 10 minutes without use.", x, y + 356, p.dim, &fonts::DejaVu18);
+}
+
 // ---- join animation
 
 bool cardShowing() { return anim != Anim::None && state.screen == Screen::Networks && !*forgetAsk; }
@@ -1223,6 +1273,7 @@ void redraw() {
         case Screen::Networks: networksPage(); break;
         case Screen::Scan: scanPage(); break;
         case Screen::Updates: updatesPage(); break;
+        case Screen::Phone: phonePage(); break;
         case Screen::Align: alignPage(); break;
     }
 }
@@ -1257,6 +1308,8 @@ void uiBegin() {
         settings.brightness = prefs.getUChar("bright", settings.brightness);
         settings.magLimit = prefs.getFloat("mag", settings.magLimit);
         settings.zone = prefs.getUChar("zone", settings.zone);
+        state.lat = prefs.getFloat("lat", state.lat);
+        state.lon = prefs.getFloat("lon", state.lon);
         if (settings.zone >= kZoneCount) settings.zone = 0;
         prefs.end();
     }
@@ -1268,6 +1321,12 @@ void uiRefresh() { dirty = true; }
 
 void uiFrame() {
     updateBodies();
+    web::want(state.screen == Screen::Phone);
+    static uint32_t webSeen = 0;
+    if (web::revision() != webSeen) {
+        webSeen = web::revision();
+        if (state.screen == Screen::Phone) dirty = true;
+    }
     sats::update();
     static uint32_t satsSeen = 0;
     if (sats::revision() != satsSeen) {

@@ -41,7 +41,7 @@ struct Settings {
     uint8_t zone = 2;  // index into kZones
 };
 
-enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing, Networks, Scan, Password, Updates };
+enum class Screen { Sky, Settings, Status, Align, Zone, Browse, Typing, Networks, Scan, Password, Updates, Phone };
 
 // Display only: all calculation is in universal time.
 struct Zone {

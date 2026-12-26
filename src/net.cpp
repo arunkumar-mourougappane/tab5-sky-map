@@ -21,6 +21,9 @@ volatile uint8_t dropReason;
 bool wantScan, wantJoin, wantForget, joinSaved;
 Network joinTarget;
 char forgetName[33];
+bool wantAp, apChanged;
+volatile bool apUp;
+char apName[33], apPassword[17];
 
 struct Guard {
     Guard() { xSemaphoreTake(mutex, portMAX_DELAY); }
@@ -73,7 +76,7 @@ void load() {
 
 bool waiting() {
     Guard guard;
-    return wantScan || wantJoin || wantForget;
+    return wantScan || wantJoin || wantForget || apChanged;
 }
 
 void runScan() {
@@ -172,6 +175,24 @@ void task(void*) {
             wantScan = wantJoin = wantForget = false;
             memset(&joinTarget, 0, sizeof joinTarget);
         }
+        bool apNow, apOn;
+        {
+            Guard guard;
+            apNow = apChanged, apOn = wantAp;
+            apChanged = false;
+        }
+        if (apNow) {
+            if (apOn) {
+                WiFi.mode(WIFI_AP_STA);
+                apUp = WiFi.softAP(apName, apPassword, 1, 0, 2);
+            } else {
+                WiFi.softAPdisconnect(true);
+                WiFi.mode(WIFI_STA);
+                apUp = false;
+                nextTry = millis();  // pick up anything added from the phone
+            }
+            Serial.printf("[net] access_point=%d internal_free=%u\n", apUp, heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        }
         if (forgetNow) {
             bool current;
             {
@@ -225,7 +246,7 @@ void task(void*) {
         }
 
         // Join by itself: the strongest saved network in range, then the next.
-        if (up || (int32_t)(millis() - nextTry) < 0 || waiting()) continue;
+        if (up || apUp || (int32_t)(millis() - nextTry) < 0 || waiting()) continue;
         SavedList saved;
         {
             Guard guard;
@@ -303,5 +324,28 @@ void forget(const char* ssid) {
     wantForget = true;
     strlcpy(forgetName, ssid, sizeof forgetName);
 }
+
+bool add(const char* ssid, const char* password) {
+    bool kept;
+    {
+        Guard guard;
+        kept = shared.saved.put(ssid, password);
+        changes++;
+    }
+    if (kept) store();
+    return kept;
+}
+
+void accessPoint(const char* name, const char* password) {
+    Guard guard;
+    wantAp = name != nullptr;
+    apChanged = true;
+    if (name) {
+        strlcpy(apName, name, sizeof apName);
+        strlcpy(apPassword, password, sizeof apPassword);
+    }
+}
+
+bool accessPointUp() { return apUp; }
 
 }  // namespace net
