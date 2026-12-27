@@ -66,3 +66,18 @@ vcpkg_installed/
 # test output & cache
 Testing/
 .cache/
+
+# PlatformIO
+.pio/
+
+# Secrets: .env, and the header generated from it
+.env
+include/wifi_seed.h
+
+__pycache__/
+
+# Built by tools/build_catalog.py
+catalog/
+
+# Archived test runs are kept
+!docs/test-results/**/*.log

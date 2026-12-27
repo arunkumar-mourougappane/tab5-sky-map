@@ -1,0 +1,21 @@
+test_mounts_and_reports:INFO: type=3 card_mb=29857 volume_mb=29845 used_mb=95
+test_mounts_and_reports:PASS
+test_lists_existing_files:INFO: existing: 174 files, 96296758 bytes (first 60 listed)
+test_lists_existing_files:PASS
+test_wipe:INFO: formatted FAT32 in 619 ms, volume_mb=29853
+test_wipe:PASS
+test_directories:PASS
+test_round_trip_internal_buffer:INFO: internal 4096 KB: write 7.18 MB/s (worst chunk 16 ms), read 6.49 MB/s
+test_round_trip_internal_buffer:PASS
+test_round_trip_psram_buffer:INFO: psram 4096 KB: write 6.65 MB/s (worst chunk 10 ms), read 6.48 MB/s
+test_round_trip_psram_buffer:PASS
+test_round_trip_large_file:INFO: psram 65536 KB: write 6.67 MB/s (worst chunk 21 ms), read 6.42 MB/s
+test_round_trip_large_file:PASS
+test_catalog_loads_into_psram:INFO: 143 KB catalog into PSRAM in 24.2 ms
+test_catalog_loads_into_psram:PASS
+test_update_swap:PASS
+test_many_small_files:INFO: 200 long-named files created in 6474 ms
+test_many_small_files:PASS
+test_survives_remount:PASS
+test_cleanup:PASS
+12 Tests 0 Failures 0 Ignored

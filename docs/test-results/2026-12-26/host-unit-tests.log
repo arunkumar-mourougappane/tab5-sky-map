@@ -1,0 +1,16 @@
+test_deep_sky_keeps_messier_and_drops_duplicates (test_build_catalog.BuildCatalog.test_deep_sky_keeps_messier_and_drops_duplicates) ... ok
+test_lines_wrap_longitude (test_build_catalog.BuildCatalog.test_lines_wrap_longitude) ... ok
+test_manifest_matches_files (test_build_catalog.BuildCatalog.test_manifest_matches_files) ... ok
+test_negative_declination_below_one_degree (test_build_catalog.BuildCatalog.test_negative_declination_below_one_degree) ... ok
+test_stars_are_filtered_and_brightest_first (test_build_catalog.BuildCatalog.test_stars_are_filtered_and_brightest_first) ... ok
+test_card_names_stay_inside_the_backup_folder (test_cardtool.SafeTarget.test_card_names_stay_inside_the_backup_folder) ... ok
+test_bad_lengths_fail_without_echoing_the_value (test_env_to_header.EnvToHeader.test_bad_lengths_fail_without_echoing_the_value) ... ok
+test_c_string_escapes (test_env_to_header.EnvToHeader.test_c_string_escapes) ... ok
+test_generate_without_env_file (test_env_to_header.EnvToHeader.test_generate_without_env_file) ... ok
+test_numbered_access_points_and_quotes (test_env_to_header.EnvToHeader.test_numbered_access_points_and_quotes) ... ok
+test_password_may_contain_equals_and_hash (test_env_to_header.EnvToHeader.test_password_may_contain_equals_and_hash) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.008s
+
+OK

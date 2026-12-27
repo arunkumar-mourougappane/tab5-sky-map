@@ -1,0 +1,42 @@
+[probe] start
+[heap] boot internal=521672 largest=385012 psram=31706948
+[board] chip=ESP32-P4 rev=103 display=1280x720 board_id=22 imu_type=6
+[power] level=100% mv=8366 charging=1 ma=704
+[gps] bytes=13464 gga=10 rmc=10 gsv=130 gsa=50 other=40 fix_quality=2 sats_used=37
+[sd] type=3 size_mb=29857 used_mb=17
+[catalog] dso.bin present=1 bytes=42904 match=1
+[catalog] lines.bin present=1 bytes=7460 match=1
+[catalog] manifest.json present=1 bytes=697 match=1
+[catalog] names.bin present=1 bytes=44588 match=1
+[catalog] stars.bin present=1 bytes=142736 match=1
+[rtc] year=2026 advanced_s=2 voltage_low=1
+[nvs] write_read=1
+[mic] begin=1 record=1 ambient_rms=222.2
+[speaker] begin=1 tone=1  loopback: recorded=1 rms=10057.6 tone_bin=297.1 quiet_tone_bin=0.6
+[display] bars_drawn=1 brightness_stepped=1 (check by eye)
+[bench] stars=9000 drawn=1468 clear_ms=28.7 project_draw_ms=9.3 push_ms=640.5
+[flush] ppa_rotate_full_frame err=0 ms=42.4
+[flush] portrait memset_ms=28.1 memcpy_and_writeback_ms=43.2
+[wifi] scan_result=26 ms=3473
+[wifi]   #0 rssi=-41 ch=6 auth=7
+[wifi]   #1 rssi=-47 ch=4 auth=7
+[wifi]   #2 rssi=-56 ch=1 auth=7
+[wifi]   #3 rssi=-58 ch=6 auth=7
+[wifi]   #4 rssi=-62 ch=9 auth=7
+[heap] after_scan internal=458808 largest=319476 psram=31670600
+[wifi] seeds=1
+[wifi] seed #0 connected=1 ms=2261
+[ntp] synced=1
+[heap] before_tls internal=458376 largest=319476 psram=31670600
+[source] hyg http=200 bytes=13636362 ms=3171
+[source] openngc http=200 bytes=3943440 ms=452
+[source] openngc-addendum http=200 bytes=17496 ms=572
+[source] lines http=200 bytes=27136 ms=419
+[ 54014][E][NetworkClientSecure.cpp:159] connect(): start_ssl_client: connect failed: -1
+[source] celestrak http=-1 bytes=-1 ms=15052
+[heap] after_tls internal=455016 largest=270324 psram=31670600
+[imu] samples/s=179 bias_dps=0.053,-0.221,-0.167 accel_g=0.016,0.156,-0.991
+[imu] drift_after_bias_removal_60s_deg=0.207,0.699,0.073
+[power] level=100% mv=8368 charging=1 ma=635
+[touch] taps=5 targets_hit=5/5 controller=1
+[probe] done
