@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <SD_MMC.h>
 
+#include <algorithm>
 #include <functional>
 
 #include "app.h"
@@ -193,6 +194,7 @@ const char* shownName(const char* ssid, int number) {
 }
 
 void go(Screen screen) {
+    if (state.screen == Screen::Align && screen != Screen::Align) state.alignOn = {};  // the sky moves on
     state.screen = screen;
     state.selected = {};
     dirty = true;
@@ -1244,17 +1246,44 @@ void updatesPage() {
 // Align: tablet flat, top edge at a known object, then confirm.
 bool isSunSelection(const Selection& s) { return s.kind == Kind::Body && s.index == sky::kSun; }
 
-Selection brightestUp() {
+// What to offer, easiest to find first: the Sun by day; after dark the Moon, then the
+// brighter planets, then stars. Anything near the zenith is hard to face, and a faint
+// thing near the horizon is hard to find; the Sun and Moon are easy to find low down.
+constexpr int kAlignChoices = 8;
+
+int alignChoices(Selection (&out)[kAlignChoices]) {
     sky::Matrix m = horizonNow();
-    float sunAz, sunAlt;
-    sky::azAlt(m * body(sky::kSun).direction(), sunAz, sunAlt);
-    if (sunAlt > 3 && sunAlt < 75) return {Kind::Body, sky::kSun};  // a usable shadow
-    for (int i = 0; i < catalog.starCount; i++) {
+    auto altitude = [&](const Vec& v) {
         float az, alt;
-        sky::azAlt(m * catalog.stars[i].v, az, alt);
-        if (alt > 10 && alt < 60) return {Kind::Star, i};  // brightest first
-    }
-    return {};
+        sky::azAlt(m * v, az, alt);
+        return alt;
+    };
+    auto handy = [&](const Vec& v) { float alt = altitude(v); return alt > 10 && alt < 60; };
+    auto bigAndUp = [&](int i) { float alt = altitude(body(i).direction()); return alt > 3 && alt < 75; };
+    float sun = altitude(body(sky::kSun).direction());
+    bool day = sun > 3;
+    int n = 0;
+    if (bigAndUp(sky::kSun)) out[n++] = {Kind::Body, sky::kSun};
+    // A new Moon cannot be seen.
+    if (bigAndUp(sky::kMoon) && body(sky::kMoon).lit > 0.05f) out[n++] = {Kind::Body, sky::kMoon};
+    if (day && n) return n;  // planets and stars are not there to be seen
+    int planets[] = {sky::kVenus, sky::kJupiter, sky::kMars, sky::kSaturn};
+    std::sort(planets, planets + 4, [](int i, int j) { return body(i).mag < body(j).mag; });
+    for (int i : planets)
+        if (handy(body(i).direction())) out[n++] = {Kind::Body, i};
+    for (int i = 0; i < catalog.starCount && n < kAlignChoices; i++)  // brightest first
+        if (handy(catalog.stars[i].v)) out[n++] = {Kind::Star, i};
+    return n;
+}
+
+// The choice after the one showing, or the first.
+void nextAlignChoice() {
+    Selection choices[kAlignChoices];
+    int n = alignChoices(choices), at = -1;
+    for (int i = 0; i < n; i++)
+        if (choices[i].kind == state.alignOn.kind && choices[i].index == state.alignOn.index) at = i;
+    state.alignOn = n ? choices[(at + 1) % n] : Selection{};
+    dirty = true;
 }
 
 void setHeading() {
@@ -1275,13 +1304,13 @@ void setHeading() {
 
 void alignPage() {
     pageFrame("Align the map");
-    if (state.alignOn.kind == Kind::None) state.alignOn = brightestUp();
+    if (state.alignOn.kind == Kind::None) nextAlignChoice();
     Vec v;
     float ra, dec, mag, az = 0, alt = 0;
     int y = kBarH + 112;
     panel(16, y, kW - 32, 300, 28);
     if (!objectData(state.alignOn, v, ra, dec, mag)) {
-        words("No star to align on. The star files are needed.", 48, y + 40, p.warn);
+        words("Nothing handy to align on. Tap an object on the map instead.", 48, y + 40, p.warn);
         return;
     }
     sky::azAlt(horizonNow() * v, az, alt);
@@ -1291,7 +1320,8 @@ void alignPage() {
     bool sun = isSunSelection(state.alignOn);
     if (sun) snprintf(s, sizeof s, "1. Stand facing the Sun.");
     else
-        snprintf(s, sizeof s, "1. Stand facing %s, %s in the %s.", name, alt < 25 ? "low" : alt < 60 ? "half way up" : "high",
+        snprintf(s, sizeof s, "1. Stand facing %s%s, %s in the %s.",
+                 state.alignOn.kind == Kind::Body && state.alignOn.index == sky::kMoon ? "the " : "", name, alt < 25 ? "low" : alt < 60 ? "half way up" : "high",
                  sides[(int)lroundf(az / 45) % 8]);
     words(s, 48, y + 34, p.ink, &fonts::DejaVu40);
     words("2. Hold the tablet flat, or upright.", 48, y + 94, p.ink, &fonts::DejaVu40);
@@ -1302,6 +1332,12 @@ void alignPage() {
           24, y + 322, sun ? p.warn : p.dim);
     button(kW - 376, kH - 108, 360, 92, setHeading, true);
     words("Set heading", kW - 196, kH - 62, p.onAccent, &fonts::DejaVu40, textdatum_t::middle_center);
+    Selection choices[kAlignChoices];
+    int count = alignChoices(choices);
+    if (count > 1 || (count && (choices[0].kind != state.alignOn.kind || choices[0].index != state.alignOn.index))) {
+        button(16, kH - 108, 360, 92, nextAlignChoice);
+        words("Try another", 196, kH - 62, p.ink, &fonts::DejaVu40, textdatum_t::middle_center);
+    }
 }
 
 bool keyboardUp() { return state.screen == Screen::Typing || state.screen == Screen::Password; }
