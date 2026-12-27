@@ -97,13 +97,21 @@ Saved Wi-Fi (up to 16), last location, time zone, display options, night mode, g
 | What | From | How often |
 |---|---|---|
 | Satellite orbits | CelesTrak, groups `stations` and `visual`, CSV | at most every 2 h, enforced on the tablet from the saved fetch time |
-| Star and deep-sky files | the [catalog-v1 release](https://github.com/arunkumar-mourougappane/tab5-sky-map/releases/tag/catalog-v1) of this repository; downloading it on the tablet is not built yet | rarely: only when the converter or its source catalogs change |
+| Star and deep-sky files | the [catalog-v1 release](https://github.com/arunkumar-mourougappane/tab5-sky-map/releases/tag/catalog-v1) of this repository | rarely: only when the converter or its source catalogs change |
 
 Both satellite orbits and star and deep-sky files can be downloaded on the tablet (decided 2026-12-26). The tablet has downloaded the public source files over verified HTTPS and saved them; it cannot yet fetch converted files, because they are not published anywhere.
 
 Download to `*.new`, check size, SHA-256 (catalog) or row parse (satellites), then rename, keeping `*.old` until the next good load. FAT rename is not atomic across several files, so the manifest is written last and checked at boot. HTTPS verifies the certificate against a CA bundle (the probe's `setInsecure()` must not reach the application). Orbits older than 3 days are flagged.
 
 Star positions do not need refreshing: precession is computed on the tablet, and proper motion over a decade is under an arcminute for the fastest bright stars. Sun, Moon and planets are computed. Only satellite orbits go stale.
+
+### Star file updates as built
+
+- "Check now" on Database updates reads `manifest.json` from the `catalog-v1` release and downloads only the files that differ from the card. Nothing checks by itself.
+- Each file goes to `*.new`, is checked for size and SHA-256 as it arrives and again when read back from the card. When all are good, `/skymap/update.ready` is written and they are renamed into place; a start-up that finds the marker finishes the job, and one that finds `*.new` without it deletes them.
+- The new files are used after a restart.
+- The manifest and the files come from the same release over verified HTTPS, so the checksums guard against damage, not against someone who can change the release.
+- To publish new files, replace the release's assets. A new file format needs a new tag and a new build.
 
 ## Web configuration
 

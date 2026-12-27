@@ -23,6 +23,8 @@ python3 tools/tablet.py PORT wait:4 tap:822,664 shot:settings.png stats
 
 Coordinates are panel pixels (1280 x 720); screenshots are half size. Opening the port restarts the tablet. Needs pyserial.
 
+The console also has steps for trying the star file updater: `dropstars` deletes the four files from the card, `halfswap` imitates a power cut during an install, and `spoil` makes the next check expect a wrong checksum. After `dropstars`, run "Check now" to put the files back.
+
 ## Web setup checks
 
 ```sh
