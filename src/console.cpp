@@ -1,9 +1,12 @@
 // Serial console for testing without hands:  SHOT | TAP x y | DRAG x0 y0 x1 y1 | STATS
 // SHOT replies "SHOT 640 360\n" and then raw little-endian-swapped RGB565, half size.
 // Built only in the "console" environment; the normal application ignores the port.
+#include <SD_MMC.h>
+
 #include "app.h"
 #include "net.h"
 #include "sats.h"
+#include "starfiles.h"
 #include "web.h"
 #include "wifi_seed.h"
 
@@ -71,6 +74,16 @@ void consolePoll() {
             Serial.printf("WEB running=%d closed=%d pin=%s own=%s home=%s\n", in.running, (int)in.closed, in.pin, in.ownIp, in.homeIp);
         } else if (!strcmp(line, "FORGETTEST")) {
             web::forgetTestData();
+        } else if (!strcmp(line, "DROPSTARS")) {  // missing files for the updater to fetch
+            for (const char* file : {"/skymap/stars.bin", "/skymap/dso.bin", "/skymap/lines.bin", "/skymap/names.bin"})
+                SD_MMC.remove(file);
+        } else if (!strcmp(line, "HALFSWAP")) {  // as if power failed during an install
+            bool moved = SD_MMC.rename("/skymap/lines.bin", "/skymap/lines.bin.new");
+            File marker = SD_MMC.open("/skymap/update.ready", FILE_WRITE);
+            if (marker) marker.print("ready\n");
+            Serial.printf("HALFSWAP moved=%d marker=%d\n", moved, (bool)marker);
+        } else if (!strcmp(line, "SPOIL")) {
+            starfiles::spoilNextCheck();
         } else if (!strcmp(line, "AGE")) {  // as if aligned ten minutes earlier
             state.alignedAt -= 10 * 60 * 1000;
         } else if (!strcmp(line, "STATS")) {

@@ -3,6 +3,7 @@
 
 #include "app.h"
 #include "sats.h"
+#include "starfiles.h"
 
 namespace app {
 
@@ -44,6 +45,7 @@ bool loadCatalog() {
     SD_MMC.setPins(43, 44, 39, 40, 41, 42);
     SD_MMC.setPowerChannel(4);
     if (!SD_MMC.begin("/sdcard", false, false, SDMMC_FREQ_DEFAULT)) return false;
+    starfiles::finishInstall();
 
     size_t starBytes = 0, deepBytes = 0, lineBytes = 0, nameBytes = 0;
     uint8_t* stars = readFile("/skymap/stars.bin", starBytes);

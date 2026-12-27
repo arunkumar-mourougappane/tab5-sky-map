@@ -9,6 +9,7 @@
 #include "app.h"
 #include "net.h"
 #include "sats.h"
+#include "starfiles.h"
 #include "web.h"
 
 namespace app {
@@ -1236,11 +1237,33 @@ void updatesPage() {
     button(kW - 300, y + 50, 260, 92, [] { sats::requestUpdate(); }, true);
     words("Update now", kW - 170, y + 96, p.onAccent, &fonts::DejaVu24, textdatum_t::middle_center);
 
-    panel(16, y + 206, kW - 32, 130, 28);
+    panel(16, y + 206, kW - 32, 190, 28);
     words("Stars and deep-sky objects", 44, y + 228, p.ink, &fonts::DejaVu40);
-    snprintf(s, sizeof s, "%d stars, %d deep-sky objects on the card. Updating these over Wi-Fi is not set up yet.",
-             catalog.starCount, catalog.deepCount);
-    words(s, 44, y + 290, p.dim);
+    snprintf(s, sizeof s, "%d stars, %d deep-sky objects in use.", catalog.starCount, catalog.deepCount);
+    words(s, 44, y + 292, p.ink);
+    starfiles::Status files = starfiles::status();
+    using F = starfiles::State;
+    char busy[32];
+    snprintf(busy, sizeof busy, "Downloading... %d%%", files.percent);
+    const char* told = files.state == F::Working     ? (files.percent ? busy : "Checking...")
+                       : files.state == F::Current   ? "Already up to date."
+                       : files.state == F::Installed ? "Downloaded. Restart to use them, then align again."
+                       : files.state == F::NoWifi    ? "No Wi-Fi. Connect, then try again."
+                       : files.state == F::NoCard    ? "Could not write to the SD card. Check the card."
+                       : files.state == F::Failed    ? "Could not download. The old files are kept."
+                       : files.state == F::Damaged   ? "The download did not pass its check. The old files are kept."
+                                                     : "These change rarely. Checked only when you ask.";
+    uint16_t tone = files.state == F::Current || files.state == F::Installed ? p.good
+                    : files.state == F::NoWifi                               ? p.warn
+                    : files.state >= F::NoCard                               ? p.bad
+                                                                             : p.dim;
+    words(told, 44, y + 338, tone);
+    bool installed = files.state == F::Installed;
+    button(kW - 300, y + 256, 260, 92, [installed] {
+        if (installed) ESP.restart();
+        else if (starfiles::status().state != F::Working) starfiles::requestUpdate();
+    }, true);
+    words(installed ? "Restart" : "Check now", kW - 170, y + 302, p.onAccent, &fonts::DejaVu24, textdatum_t::middle_center);
 }
 
 // Align: tablet flat, top edge at a known object, then confirm.
@@ -1425,6 +1448,11 @@ void uiFrame() {
     }
     sats::update();
     static uint32_t satsSeen = 0;
+    static uint32_t starsSeen = 0;
+    if (starfiles::revision() != starsSeen) {
+        starsSeen = starfiles::revision();
+        if (state.screen == Screen::Updates) dirty = true;
+    }
     if (sats::revision() != satsSeen) {
         satsSeen = sats::revision();
         if (state.screen == Screen::Updates) dirty = true;
