@@ -4,6 +4,8 @@
 #include <planets.h>
 #include <stdio.h>
 #include <websetup.h>
+#include <manifest.h>
+#include <string>
 #include <search.h>
 #include <sgp4.h>
 #include <skymath.h>
@@ -228,6 +230,30 @@ static void test_web_setup_rules() {
     TEST_ASSERT_FALSE(web::parseDegrees("nan", 90, v));
 }
 
+static void test_star_manifest() {
+    std::string hash(64, 'a');
+    std::string text = "{\n \"format\": 1,\n \"files\": {";
+    for (const char* name : starfiles::kNames)
+        text += std::string("\"") + name + "\": {\"bytes\": 100, \"count\": 2, \"sha256\": \"" + hash + "\"},";
+    text += "}}";
+    starfiles::Entry e[starfiles::kFiles];
+    TEST_ASSERT_TRUE(starfiles::parseManifest(text.c_str(), e));
+    TEST_ASSERT_EQUAL_UINT32(100, e[3].bytes);
+    TEST_ASSERT_EQUAL_STRING(hash.c_str(), e[3].sha256);
+
+    auto broken = [&](const std::string& from, const std::string& to) {
+        std::string s = text;
+        s.replace(s.find(from), from.size(), to);
+        return starfiles::parseManifest(s.c_str(), e);
+    };
+    TEST_ASSERT_FALSE(broken("\"format\": 1", "\"format\": 2"));
+    TEST_ASSERT_FALSE(broken("lines.bin", "other.bin"));
+    TEST_ASSERT_FALSE(broken("\"bytes\": 100", "\"bytes\": 999999999"));
+    TEST_ASSERT_FALSE(broken("aaaa\"}", "zzzz\"}"));
+    TEST_ASSERT_FALSE(broken("\"sha256\"", "\"md5\""));  // must not borrow the next file's
+    TEST_ASSERT_FALSE(starfiles::parseManifest("Not Found", e));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_gyro_turns_the_world_the_opposite_way);
@@ -241,6 +267,7 @@ int main() {
     RUN_TEST(test_name_matching);
     RUN_TEST(test_saved_networks);
     RUN_TEST(test_web_setup_rules);
+    RUN_TEST(test_star_manifest);
     RUN_TEST(test_sun_moon_planets_against_horizons);
     RUN_TEST(test_parallax_and_precession);
     RUN_TEST(test_sgp4_reference_positions);
