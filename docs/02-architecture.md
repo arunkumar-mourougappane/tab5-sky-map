@@ -97,7 +97,7 @@ Saved Wi-Fi (up to 16), last location, time zone, display options, night mode, g
 | What | From | How often |
 |---|---|---|
 | Satellite orbits | CelesTrak, groups `stations` and `visual`, CSV | at most every 2 h, enforced on the tablet from the saved fetch time |
-| Star and deep-sky files | a release of this repository (decision pending) | rarely: only when the converter or its source catalogs change |
+| Star and deep-sky files | the [catalog-v1 release](https://github.com/arunkumar-mourougappane/tab5-sky-map/releases/tag/catalog-v1) of this repository; downloading it on the tablet is not built yet | rarely: only when the converter or its source catalogs change |
 
 Both satellite orbits and star and deep-sky files can be downloaded on the tablet (decided 2026-12-26). The tablet has downloaded the public source files over verified HTTPS and saved them; it cannot yet fetch converted files, because they are not published anywhere.
 
