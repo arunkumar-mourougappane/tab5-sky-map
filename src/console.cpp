@@ -71,6 +71,8 @@ void consolePoll() {
             Serial.printf("WEB running=%d closed=%d pin=%s own=%s home=%s\n", in.running, (int)in.closed, in.pin, in.ownIp, in.homeIp);
         } else if (!strcmp(line, "FORGETTEST")) {
             web::forgetTestData();
+        } else if (!strcmp(line, "AGE")) {  // as if aligned ten minutes earlier
+            state.alignedAt -= 10 * 60 * 1000;
         } else if (!strcmp(line, "STATS")) {
             Serial.printf("backlight=%u\n", M5.Display.getBrightness());
             Serial.printf("STATS unix=%.3f screen=%d selected=%d guide=%d aligned=%d follow=%d fov=%.0f az=%.0f alt=%.0f internal=%u psram=%u\n",

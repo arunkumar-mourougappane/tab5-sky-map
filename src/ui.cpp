@@ -40,6 +40,10 @@ int netPage;
 const char* fieldError;       // shown under the field until the next key
 net::Snapshot wifi;
 
+// The gyro drifts about 0.7 degrees a minute and nothing corrects it but aligning again.
+constexpr uint32_t kAlignStaleMs = 10 * 60 * 1000;
+bool alignmentStale() { return state.aligned && millis() - state.alignedAt >= kAlignStaleMs; }
+
 // The backlight is the largest drain: dim it when nobody is touching or moving the tablet.
 constexpr uint32_t kDimAfterMs = 3 * 60 * 1000;
 uint32_t activeAt;
@@ -268,21 +272,24 @@ void drawClock() {
 }
 
 // Heading tape over the crosshair: which way the back of the tablet faces, or its top
-// edge when flat. Grey until aligned, since only alignment tells it where north is.
+// edge when flat. Grey until aligned, since only alignment tells it where north is; asks
+// to align again once drift has had time to add up.
 constexpr int kTapeW = 360, kTapeH = 80, kTapeX = (kW - kTapeW) / 2;
 
 void drawCompass(bool all) {
     static M5Canvas tape(&M5.Display);
     static float shownAz;
-    static bool shownAligned, ready;
+    static bool shownAligned, shownStale, ready;
     Camera cam = camera();
     float az, alt;
     sky::azAlt(sky::unit(cam.f + cam.u * -cam.f.z), az, alt);
     float delta = sky::turnNeeded(shownAz, az);
-    if (!all && fabsf(delta) < 0.4f && state.aligned == shownAligned) return;  // sensor noise
+    if (!all && fabsf(delta) < 0.4f && state.aligned == shownAligned && alignmentStale() == shownStale)
+        return;  // sensor noise
     // Glide towards the new heading; jump if it is far off.
     shownAz = sky::wrap360(shownAz + (all || fabsf(delta) > 30 ? delta : delta * 0.4f));
     shownAligned = state.aligned;
+    shownStale = alignmentStale();
     if (!ready) {
         tape.setColorDepth(16);
         ready = tape.createSprite(kTapeW, kTapeH) != nullptr;
@@ -295,7 +302,7 @@ void drawCompass(bool all) {
     bool on = state.aligned;
     tape.fillScreen(TFT_BLACK);
     tape.fillRoundRect(0, 0, kTapeW, kTapeH, 26, p.panel);
-    tape.drawRoundRect(0, 0, kTapeW, kTapeH, 26, p.edge);
+    tape.drawRoundRect(0, 0, kTapeW, kTapeH, 26, shownStale ? p.warn : p.edge);
     tape.setTextDatum(textdatum_t::middle_center);
     for (int mark = 0; mark < 360; mark += 15) {
         float from = sky::turnNeeded(shownAz, mark);
@@ -315,8 +322,13 @@ void drawCompass(bool all) {
     char s[16];
     if (on) {
         snprintf(s, sizeof s, "%03d", (int)lroundf(shownAz) % 360);
-        tape.drawString(s, mid, 64);
-        tape.drawCircle(mid + tape.textWidth(s) / 2 + 6, 57, 3, p.ink);
+        int x = shownStale ? 60 : mid;  // makes room for the request
+        tape.drawString(s, x, 64);
+        tape.drawCircle(x + tape.textWidth(s) / 2 + 6, 57, 3, p.ink);
+        if (shownStale) {
+            tape.setTextColor(p.warn);
+            tape.drawString("align again", 225, 64);
+        }
     } else {
         tape.drawString("not aligned", mid, 64);
     }
@@ -650,8 +662,14 @@ void statusPage() {
         row("No star files.", "Insert the card with /skymap and restart.", p.bad);
     }
     if (state.aligned) {
-        snprintf(s, sizeof s, "%lu min ago", (unsigned long)((millis() - state.alignedAt) / 60000));
-        row("Aligned.", s, p.good);
+        unsigned long minutes = (millis() - state.alignedAt) / 60000;
+        if (alignmentStale()) {
+            snprintf(s, sizeof s, "%lu min ago, so the map may have drifted. Align again.", minutes);
+            row("Alignment is old.", s, p.warn);
+        } else {
+            snprintf(s, sizeof s, "%lu min ago", minutes);
+            row("Aligned.", s, p.good);
+        }
     } else {
         row("Not aligned.", "Left and right may be wrong.", p.warn);
     }
